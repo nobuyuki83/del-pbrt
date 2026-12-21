@@ -1,20 +1,20 @@
 # del-pbrt
 
-レンダリング手法を実験するための Rust ワークスペース。
+A Rust workspace for experimenting with rendering techniques.
 
-- `del-pbrt-cpu/`: CPU パストレーサー本体(`examples/` に実験シーン)
-- `del-pbrt-pbrt4-parser/`: pbrt-v4 シーンパーサー
-- `asset/`: テストシーンとリファレンス画像
+- `del-pbrt-cpu/`: the CPU path tracer (experiment scenes in `examples/`)
+- `del-pbrt-pbrt4-parser/`: the pbrt-v4 scene parser
+- `asset/`: test scenes and reference images
 
-## コミット前に必ず実行すること
+## Before committing
 
-コミットする前に、必ず以下を実行し、両方が通ることを確認する(CI の `.github/workflows/rust.yml` と同じチェック)。
+Always run the following before committing, and make sure both pass (the same checks as the CI in `.github/workflows/rust.yml`).
 
 ```sh
 cargo fmt
 cargo clippy -- -D warnings
 ```
 
-- `cargo fmt` で整形した結果もコミットに含める。
-- `cargo fmt --all` は使わない。`--all` はパスで参照している依存先(`../del-msh`、`../del-geo`)まで整形してしまい、他のリポジトリの作業中のファイルを書き換えてしまう。
-- clippy の警告はすべて直してからコミットする。警告が残ったままコミットしない。
+- Include the changes made by `cargo fmt` in the commit.
+- Do not use `cargo fmt --all`. With `--all`, it also formats the path dependencies (`../del-msh`, `../del-geo`) and rewrites work-in-progress files in those other repositories.
+- Fix all clippy warnings before committing. Never commit with warnings remaining.
