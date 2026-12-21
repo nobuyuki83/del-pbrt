@@ -1,3 +1,4 @@
+use rand::RngExt;
 pub trait Scene {
     #[allow(clippy::type_complexity)]
     fn hit_position_normal_emission_roughness_at_ray_intersection(

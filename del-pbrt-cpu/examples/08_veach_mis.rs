@@ -1,3 +1,4 @@
+use rand::RngExt;
 #[derive(Default, Clone)]
 struct AreaLightGeometry {
     pub i_shape_entity: usize,
@@ -307,7 +308,6 @@ fn mc_integration(
 ) -> anyhow::Result<()> {
     let shoot_ray = |i_pix: usize, pix: &mut [f32]| {
         let pix = arrayref::array_mut_ref!(pix, 0, 3);
-        use rand::Rng;
         use rand::SeedableRng;
         let mut rng = rand_chacha::ChaChaRng::seed_from_u64(i_pix as u64);
         let mut l_o = [0., 0., 0.];

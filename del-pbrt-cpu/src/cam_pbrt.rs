@@ -19,6 +19,8 @@ pub fn cast_ray_plus_z(
     let mut org = [0.0, 0.0, 0.0];
     use del_geo_core::mat4_col_major;
     dir = mat4_col_major::transform_direction(&transform_camlcl2world, &dir);
-    org = mat4_col_major::transform_homogeneous(&transform_camlcl2world, &org).unwrap();
+    org = mat4_col_major::transform_homogeneous(&transform_camlcl2world, &org)
+        .unwrap()
+        .0;
     (org, dir)
 }

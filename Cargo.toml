@@ -15,8 +15,8 @@ license = "MIT"
 
 [workspace.dependencies]
 nalgebra = "0.33.2"
-rand = "0.9.0"
-rand_chacha = "0.9.0"
+rand = "0.10.1"
+rand_chacha = "0.10.0"
 num-traits = "0.2.19"
 image = { version = "0.25.5", features = ["png", "exr"], default-features = false }
 itertools = "0.14.0"

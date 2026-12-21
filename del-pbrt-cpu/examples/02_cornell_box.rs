@@ -1,5 +1,6 @@
 use del_pbrt_cpu::area_light::AreaLight;
 use del_pbrt_cpu::shape::ShapeEntity;
+use rand::RngExt;
 
 struct MyScene {
     shape_entities: Vec<ShapeEntity>,
@@ -236,7 +237,6 @@ fn render_and_save_image_and_compute_error(
 ) -> anyhow::Result<()> {
     let shoot_ray = |i_pix: usize, pix: &mut [f32]| {
         let pix = arrayref::array_mut_ref![pix, 0, 3];
-        use rand::Rng;
         use rand::SeedableRng;
         let mut rng = rand_chacha::ChaChaRng::seed_from_u64(i_pix as u64);
         let mut l_o = [0., 0., 0.];
@@ -275,12 +275,12 @@ fn render_and_save_image_and_compute_error(
         img_out
     };
     del_canvas::write_hdr_file(
-        format!("target/02_cornell_box__{}_{}.exr", str_type, num_sample),
+        format!("target/02_cornell_box__{}_{}.hdr", str_type, num_sample),
         camera.img_shape,
         &img_out,
     )?;
     let path_error_map = format!(
-        "target/02_cornell_box__{}_{}_error_map.exr",
+        "target/02_cornell_box__{}_{}_error_map.hdr",
         str_type, num_sample
     );
     del_canvas::write_hdr_file_mse_rgb_error_map(

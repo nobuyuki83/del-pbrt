@@ -1,13 +1,13 @@
-use del_msh_cpu::search_bvh3::TriMeshWithBvh;
+use del_msh_cpu::search_bvh3::TriMesh3WithBvhRef;
 use del_pbrt_cpu::textures::Texture;
 
 struct Shape {
-    vtx2xyz: Vec<f32>,
-    tri2vtx: Vec<usize>,
+    vtx2xyz: Vec<[f32; 3]>,
+    tri2vtx: Vec<[usize; 3]>,
     uvs: Vec<f32>,
     transform: [f32; 16],
-    bvhnodes: Vec<usize>,
-    bvhnode2aabb: Vec<f32>,
+    bvhnodes: Vec<[usize; 3]>,
+    bvhnode2aabb: Vec<[f32; 6]>,
     material_index: Option<usize>,
 }
 
@@ -23,17 +23,19 @@ fn intersect_bvh(
     let mut tri_i: usize = usize::MAX;
     for (s_i, trimesh) in shapes.iter().enumerate() {
         let ti = del_geo_core::mat4_col_major::try_inverse(&trimesh.transform).unwrap();
-        let ray_org = del_geo_core::mat4_col_major::transform_homogeneous(&ti, ray_org).unwrap();
+        let ray_org = del_geo_core::mat4_col_major::transform_homogeneous(&ti, ray_org)
+            .unwrap()
+            .0;
         let ray_dir = del_geo_core::mat4_col_major::transform_direction(&ti, ray_dir);
 
-        let Some((t, i_tri)) = del_msh_cpu::search_bvh3::first_intersection_ray(
+        let Some((t, i_tri, _bc)) = del_msh_cpu::search_bvh3::first_intersection_ray(
             &ray_org,
             &ray_dir,
-            &TriMeshWithBvh {
+            &TriMesh3WithBvhRef {
                 tri2vtx: &trimesh.tri2vtx,
                 vtx2xyz: &trimesh.vtx2xyz,
-                bvhnodes: &trimesh.bvhnodes,
-                bvhnode2aabb: &trimesh.bvhnode2aabb,
+                node2tri_btree: &trimesh.bvhnodes,
+                node2aabb: &trimesh.bvhnode2aabb,
             },
             0,
             f32::INFINITY,
@@ -56,19 +58,9 @@ fn intersect_bvh(
 
 // get uv coordinates of position of a triangle tri_i
 fn get_tri_uv(tri_i: usize, pos: &[f32; 3], shape: &Shape) -> [f32; 2] {
-    let vertices = &shape.tri2vtx[tri_i..tri_i + 3];
+    let vertices = &shape.tri2vtx[tri_i];
 
-    let f: Vec<[f32; 3]> = vertices
-        .iter()
-        .map(|&vert| {
-            assert!(
-                vert * 3 + 3 <= shape.vtx2xyz.len(),
-                "vertex index out of bounds"
-            );
-            let v = &shape.vtx2xyz[vert * 3..(vert * 3 + 3)];
-            [v[0], v[1], v[2]]
-        })
-        .collect();
+    let f: Vec<[f32; 3]> = vertices.iter().map(|&vert| shape.vtx2xyz[vert]).collect();
 
     let bary = del_geo_core::tri3::to_barycentric_coords(&f[0], &f[1], &f[2], pos);
 
@@ -103,13 +95,12 @@ fn parse() -> anyhow::Result<(
         let transform = shape_entity.transform.to_cols_array();
         let (_, _, tri2vtx, vtx2xyz, _, uvs) =
             del_pbrt_cpu::parse_pbrt::trimesh3_from_shape_entity(shape_entity, path_file).unwrap();
-        let bvhnodes = del_msh_cpu::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz, 3);
+        use slice_of_array::SliceNestExt;
+        let tri2vtx: Vec<[usize; 3]> = tri2vtx.nest().to_vec();
+        let vtx2xyz: Vec<[f32; 3]> = vtx2xyz.nest().to_vec();
+        let bvhnodes = del_msh_cpu::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
         let bvhnode2aabb = del_msh_cpu::bvhnode2aabb3::from_uniform_mesh_with_bvh(
-            0,
-            &bvhnodes,
-            Some((&tri2vtx, 3)),
-            &vtx2xyz,
-            None,
+            0, &bvhnodes, &tri2vtx, &vtx2xyz, None,
         );
         let shape = Shape {
             tri2vtx,
@@ -128,8 +119,8 @@ fn parse() -> anyhow::Result<(
 fn main() -> anyhow::Result<()> {
     let (shapes, camera, scene) = parse()?;
     {
-        let mut tri2vtx: Vec<usize> = vec![];
-        let mut vtx2xyz: Vec<f32> = vec![];
+        let mut tri2vtx: Vec<[usize; 3]> = vec![];
+        let mut vtx2xyz: Vec<[f32; 3]> = vec![];
         for trimesh in shapes.iter() {
             let t = del_geo_core::mat4_col_major::mult_mat_col_major(
                 &camera.transform_world2camlcl,
@@ -141,14 +132,12 @@ fn main() -> anyhow::Result<()> {
                 &mut vtx2xyz,
                 &trimesh.tri2vtx,
                 &trimesh_vtx2xyz,
-                3,
             );
         }
-        del_msh_cpu::io_obj::save_tri2vtx_vtx2xyz(
+        del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(
             "target/03_material_test_ball.obj",
             &tri2vtx,
             &vtx2xyz,
-            3,
         )?;
     }
 

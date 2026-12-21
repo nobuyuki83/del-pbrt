@@ -68,7 +68,7 @@ fn intersect(r: &Ray, spheres: &[Sphere]) -> Option<(Real, usize)> {
 
 fn radiance(r: &Ray, depth: i64, spheres: &[Sphere], rng: &mut rand::rngs::ThreadRng) -> [Real; 3] {
     use del_geo_core::vec3::Vec3;
-    use rand::Rng;
+    use rand::RngExt;
     let Some((t, id)) = intersect(r, spheres) else {
         return [0., 0., 0.]; // if ray miss, return black
     };
@@ -115,7 +115,7 @@ fn radiance(r: &Ray, depth: i64, spheres: &[Sphere], rng: &mut rand::rngs::Threa
 fn main() {
     use crate::ReflT::{DIFF, SPEC};
     use del_geo_core::vec3::Vec3;
-    use rand::Rng;
+    use rand::RngExt;
     let spheres = [
         Sphere::new(
             1e5,

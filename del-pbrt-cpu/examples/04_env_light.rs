@@ -1,4 +1,3 @@
-
 struct MyScene {
     sphere_rad: f32,
     sphere_cntr: [f32; 3],
@@ -11,21 +10,23 @@ struct MyScene {
 
 pub fn calc_grayscale(input_img: &[f32], w: usize, h: usize) -> Vec<f32> {
     let mut gray = vec![0f32; w * h];
-    use rayon::iter::ParallelIterator;
     use rayon::iter::IndexedParallelIterator;
     use rayon::iter::IntoParallelRefMutIterator;
+    use rayon::iter::ParallelIterator;
     gray.par_iter_mut().enumerate().for_each(|(i_pix, pix)| {
-        let r = input_img[i_pix*3]; // use input_img instead img
-        let g = input_img[i_pix*3+1]; // use input_img instead img
-        let b = input_img[i_pix*3+2]; // use input_img instead img
+        let r = input_img[i_pix * 3]; // use input_img instead img
+        let g = input_img[i_pix * 3 + 1]; // use input_img instead img
+        let b = input_img[i_pix * 3 + 2]; // use input_img instead img
         let gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
         *pix = gray;
     });
     gray
 }
 
-pub fn material_sampling(scene: &MyScene, camera: &del_pbrt_cpu::parse_pbrt::Camera) -> anyhow::Result<(), anyhow::Error>
-{
+pub fn material_sampling(
+    scene: &MyScene,
+    camera: &del_pbrt_cpu::parse_pbrt::Camera,
+) -> anyhow::Result<(), anyhow::Error> {
     // material sampling
     let samples = 1024;
     let shoot_ray = |i_pix: usize, pix: &mut image::Rgb<f32>| {
@@ -50,7 +51,7 @@ pub fn material_sampling(scene: &MyScene, camera: &del_pbrt_cpu::parse_pbrt::Cam
             let hit_nrm = vec3::sub(&hit_pos, &scene.sphere_cntr);
             let hit_nrm = vec3::normalize(&hit_nrm);
             let mut radiance = [0.; 3];
-            use rand::Rng;
+            use rand::RngExt;
             use rand::SeedableRng;
             let mut rng = rand_chacha::ChaChaRng::seed_from_u64(i_pix as u64);
             for _isample in 0..samples {
@@ -58,13 +59,14 @@ pub fn material_sampling(scene: &MyScene, camera: &del_pbrt_cpu::parse_pbrt::Cam
                     &[hit_nrm[0], hit_nrm[1], hit_nrm[2]],
                     &[rng.random::<f32>(), rng.random::<f32>()],
                 )
-                    .into();
+                .into();
                 let refl_dir = vec3::normalize(&refl_dir);
                 let env = del_geo_core::mat4_col_major::transform_homogeneous(
                     &scene.transform_world2lcl_env,
                     &refl_dir,
                 )
-                    .unwrap();
+                .unwrap()
+                .0;
                 let tex_coord = del_geo_core::uvec3::map_to_unit2_equal_area(&env);
                 let c = del_canvas::image_interpolation::nearest::<3>(
                     &[
@@ -85,7 +87,8 @@ pub fn material_sampling(scene: &MyScene, camera: &del_pbrt_cpu::parse_pbrt::Cam
                 &scene.transform_world2lcl_env,
                 &nrm,
             )
-                .unwrap();
+            .unwrap()
+            .0;
             let tex_coord = del_geo_core::uvec3::map_to_unit2_equal_area(&env);
             pix.0 = del_canvas::image_interpolation::nearest::<3>(
                 &[
@@ -100,7 +103,10 @@ pub fn material_sampling(scene: &MyScene, camera: &del_pbrt_cpu::parse_pbrt::Cam
     };
 
     let mut img = Vec::<image::Rgb<f32>>::new();
-    img.resize(camera.img_shape.0 * camera.img_shape.1, image::Rgb([0_f32; 3]));
+    img.resize(
+        camera.img_shape.0 * camera.img_shape.1,
+        image::Rgb([0_f32; 3]),
+    );
 
     use rayon::iter::IndexedParallelIterator;
     use rayon::iter::IntoParallelRefMutIterator;
@@ -110,15 +116,17 @@ pub fn material_sampling(scene: &MyScene, camera: &del_pbrt_cpu::parse_pbrt::Cam
         .enumerate()
         .for_each(|(i_pix, pix)| shoot_ray(i_pix, pix));
 
-    let file_ms = std::fs::File::create("target/04_env_light_material_sampling.exr").unwrap();
+    let file_ms = std::fs::File::create("target/04_env_light_material_sampling.hdr").unwrap();
     use image::codecs::hdr::HdrEncoder;
     let enc = HdrEncoder::new(file_ms);
     let _ = enc.encode(&img, camera.img_shape.0, camera.img_shape.1);
     Ok(())
 }
 
-pub fn light_sampling(scene: &MyScene, camera: &del_pbrt_cpu::parse_pbrt::Camera) -> anyhow::Result<(), anyhow::Error>
-{
+pub fn light_sampling(
+    scene: &MyScene,
+    camera: &del_pbrt_cpu::parse_pbrt::Camera,
+) -> anyhow::Result<(), anyhow::Error> {
     // light sampling
     let samples = 256;
 
@@ -128,7 +136,6 @@ pub fn light_sampling(scene: &MyScene, camera: &del_pbrt_cpu::parse_pbrt::Camera
     let alias_table = del_msh_cpu::alias_table::AliasTable::new(&grayscale);
 
     let shoot_ray = |i_pix: usize, pix: &mut [f32]| {
-        use rand::Rng;
         use rand::SeedableRng;
         let mut rng = rand_chacha::ChaChaRng::seed_from_u64(i_pix as u64);
         let pix = arrayref::array_mut_ref![pix, 0, 3];
@@ -154,7 +161,8 @@ pub fn light_sampling(scene: &MyScene, camera: &del_pbrt_cpu::parse_pbrt::Camera
                 &scene.transform_world2lcl_env,
                 &nrm_world,
             )
-                .unwrap();
+            .unwrap()
+            .0;
 
             let mut result = [0.; 3];
             for _isample in 0..samples {
@@ -163,9 +171,9 @@ pub fn light_sampling(scene: &MyScene, camera: &del_pbrt_cpu::parse_pbrt::Camera
                 let iv_tex = i_tex / scene.tex_shape.0;
                 let u = (iu_tex as f32) / (scene.tex_shape.0 as f32);
                 let v = (iv_tex as f32) / (scene.tex_shape.1 as f32);
-                let ray_lcl = del_geo_core::unit2::to_uvec3_equal_area(&[u,1.-v]);
+                let ray_lcl = del_geo_core::unit2::to_uvec3_equal_area(&[u, 1. - v]);
                 let costheta = del_geo_core::vec3::dot(&ray_lcl, &nrm_lcl);
-                let radiance = arrayref::array_ref![scene.tex_data,i_tex* 3 , 3];
+                let radiance = arrayref::array_ref![scene.tex_data, i_tex * 3, 3];
                 let pdf = grayscale[i_tex] / alias_table.sum_w as f32;
                 let pdf = pdf * (scene.tex_shape.0 * scene.tex_shape.1) as f32;
                 // joint probability of point (samplex,sampley)
@@ -183,7 +191,8 @@ pub fn light_sampling(scene: &MyScene, camera: &del_pbrt_cpu::parse_pbrt::Camera
                 &scene.transform_world2lcl_env,
                 &nrm,
             )
-                .unwrap();
+            .unwrap()
+            .0;
             let tex_coord = del_geo_core::uvec3::map_to_unit2_equal_area(&env);
             *pix = del_canvas::image_interpolation::nearest::<3>(
                 &[
@@ -204,7 +213,7 @@ pub fn light_sampling(scene: &MyScene, camera: &del_pbrt_cpu::parse_pbrt::Camera
     img.par_chunks_mut(3)
         .enumerate()
         .for_each(|(i_pix, pix)| shoot_ray(i_pix, pix));
-    del_canvas::write_hdr_file("target/04_env_light_sampling.exr", camera.img_shape, &img)?;
+    del_canvas::write_hdr_file("target/04_env_light_sampling.hdr", camera.img_shape, &img)?;
     Ok(())
 }
 
@@ -280,7 +289,7 @@ fn main() -> anyhow::Result<()> {
             .map(|rgb| *image::Rgb::<f32>::from_slice(rgb))
             .collect();
         use image::codecs::hdr::HdrEncoder;
-        let file = std::fs::File::create("target/04_env_light_pfm.exr").unwrap();
+        let file = std::fs::File::create("target/04_env_light_pfm.hdr").unwrap();
         let enc = HdrEncoder::new(file);
         let _ = enc.encode(&img, scene.tex_shape.0, scene.tex_shape.1);
     }
@@ -313,7 +322,8 @@ fn main() -> anyhow::Result<()> {
                     &scene.transform_world2lcl_env,
                     &refl,
                 )
-                .unwrap();
+                .unwrap()
+                .0;
                 let tex_coord = del_geo_core::uvec3::map_to_unit2_equal_area(&env);
                 *pix = del_canvas::image_interpolation::nearest::<3>(
                     &[
@@ -330,7 +340,8 @@ fn main() -> anyhow::Result<()> {
                     &scene.transform_world2lcl_env,
                     &nrm,
                 )
-                .unwrap();
+                .unwrap()
+                .0;
                 let env = del_geo_core::vec3::normalize(&env);
                 let tex_coord = del_geo_core::uvec3::map_to_unit2_equal_area(&env);
                 *pix = del_canvas::image_interpolation::nearest::<3>(
@@ -351,7 +362,7 @@ fn main() -> anyhow::Result<()> {
         img.par_chunks_mut(3)
             .enumerate()
             .for_each(|(i_pix, pix)| shoot_ray(i_pix, pix));
-        del_canvas::write_hdr_file("target/04_env_light.exr", camera.img_shape, &img)?;
+        del_canvas::write_hdr_file("target/04_env_light.hdr", camera.img_shape, &img)?;
     }
 
     material_sampling(&scene, &camera).unwrap();

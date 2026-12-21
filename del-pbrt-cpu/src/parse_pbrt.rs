@@ -320,11 +320,15 @@ pub fn parse_shapes(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<ShapeEntity> {
                 normals,
                 ..
             } => {
-                let tri2vtx: Vec<usize> = indices.iter().map(|&v| v as usize).collect();
-                let vtx2xyz = positions.clone();
+                use slice_of_array::SliceNestExt;
+                let tri2vtx: Vec<[usize; 3]> = indices
+                    .chunks_exact(3)
+                    .map(|v| [v[0] as usize, v[1] as usize, v[2] as usize])
+                    .collect();
+                let vtx2xyz: Vec<[f32; 3]> = positions.nest().to_vec();
                 let tri2cumsumarea = if shape_entity.area_light_index.is_some() {
                     let tri2cumsumarea =
-                        del_msh_cpu::trimesh::tri2cumsumarea(&tri2vtx, &vtx2xyz, 3);
+                        del_msh_cpu::trimesh::tri2cumsumarea(&tri2vtx, positions, 3);
                     Some(tri2cumsumarea)
                 } else {
                     None
@@ -332,7 +336,7 @@ pub fn parse_shapes(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<ShapeEntity> {
                 crate::shape::ShapeType::TriangleMesh {
                     tri2vtx,
                     vtx2xyz,
-                    vtx2nrm: normals.clone(),
+                    vtx2nrm: normals.nest().to_vec(),
                     tri2cumsumarea,
                 }
             }

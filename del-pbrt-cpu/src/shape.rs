@@ -13,8 +13,9 @@ impl ShapeEntity {
     pub fn sample_uniform(&self, rnd: &[f32; 2]) -> ([f32; 3], [f32; 3], f32) {
         let (pos, nrm, pdf) = self.shape.sample_uniform(rnd);
         use del_geo_core::mat4_col_major;
-        let pos =
-            mat4_col_major::transform_homogeneous(&self.transform_objlcl2world, &pos).unwrap();
+        let pos = mat4_col_major::transform_homogeneous(&self.transform_objlcl2world, &pos)
+            .unwrap()
+            .0;
         let nrm = mat4_col_major::transform_direction(&self.transform_objlcl2world, &nrm);
         let m3 = mat4_col_major::to_mat3_col_major_xyz(&self.transform_objlcl2world);
         assert!((del_geo_core::mat3_col_major::determinant(&m3) - 1f32).abs() < 1.0e-5);
@@ -47,7 +48,8 @@ impl ShapeEntity {
                     &self.transform_objlcl2world,
                     &[0., 0., 0.],
                 )
-                .unwrap();
+                .unwrap()
+                .0;
                 let pos_relative = vec3::sub(&pos_center, pos_observe);
                 assert!(
                     vec3::norm(&pos_relative) >= radius,
@@ -86,7 +88,8 @@ impl ShapeEntity {
                     &self.transform_objlcl2world,
                     &[0., 0., 0.],
                 )
-                .unwrap();
+                .unwrap()
+                .0;
                 let pos_relative = vec3::sub(&pos_center, pos_observe);
                 del_geo_core::sphere::pdf_light_sample(&pos_relative, *radius)
             }
@@ -98,16 +101,18 @@ impl ShapeEntity {
         let m3 = del_geo_core::mat4_col_major::to_mat3_col_major_xyz(&m4);
         assert!((del_geo_core::mat3_col_major::determinant(&m3) - 1f32).abs() < 1.0e-5);
         let (cog, area) = self.shape.cog_and_area();
-        let cog = del_geo_core::mat4_col_major::transform_homogeneous(&m4, &cog).unwrap();
+        let cog = del_geo_core::mat4_col_major::transform_homogeneous(&m4, &cog)
+            .unwrap()
+            .0;
         (cog, area)
     }
 }
 
 pub enum ShapeType {
     TriangleMesh {
-        tri2vtx: Vec<usize>,
-        vtx2xyz: Vec<f32>,
-        vtx2nrm: Vec<f32>,
+        tri2vtx: Vec<[usize; 3]>,
+        vtx2xyz: Vec<[f32; 3]>,
+        vtx2nrm: Vec<[f32; 3]>,
         tri2cumsumarea: Option<Vec<f32>>,
     },
     Sphere {
@@ -167,7 +172,9 @@ pub fn intersection_ray_against_shape_entities(
     for (i_shape_entity, shape_entity) in shape_entities.iter().enumerate() {
         let transform_world2objlcl = shape_entity.transform_world2objlcl;
         let ray_org_objlcl =
-            mat4_col_major::transform_homogeneous(&transform_world2objlcl, ray_org).unwrap();
+            mat4_col_major::transform_homogeneous(&transform_world2objlcl, ray_org)
+                .unwrap()
+                .0;
         let ray_dir_objlcl = mat4_col_major::transform_direction(&transform_world2objlcl, ray_dir);
         match &shape_entity.shape {
             ShapeType::TriangleMesh {
@@ -214,7 +221,9 @@ pub fn intersection_ray_against_shape_entities(
 pub fn normal_at(se: &ShapeEntity, hit_pos_world: &[f32; 3], i_elem: usize) -> [f32; 3] {
     use del_geo_core::mat4_col_major;
     let hit_pos_objlcl =
-        mat4_col_major::transform_homogeneous(&se.transform_world2objlcl, hit_pos_world).unwrap();
+        mat4_col_major::transform_homogeneous(&se.transform_world2objlcl, hit_pos_world)
+            .unwrap()
+            .0;
     use crate::shape::ShapeType;
     let hit_nrm_objlcl = match &se.shape {
         ShapeType::TriangleMesh {
@@ -233,8 +242,8 @@ pub fn write_wavefront_obj_file_from_camera_view(
     transform_world2camlcl: &[f32; 16],
 ) -> anyhow::Result<()> {
     // make obj file
-    let mut tri2vtx_out: Vec<usize> = vec![];
-    let mut vtx2xyz_out: Vec<f32> = vec![];
+    let mut tri2vtx_out: Vec<[usize; 3]> = vec![];
+    let mut vtx2xyz_out: Vec<[f32; 3]> = vec![];
     for shape_entity in shape_entities.iter() {
         let (tri2vtx, vtx2xyz_camlcl) = {
             use crate::shape::ShapeType;
@@ -243,9 +252,9 @@ pub fn write_wavefront_obj_file_from_camera_view(
                     tri2vtx, vtx2xyz, ..
                 } => (tri2vtx.to_owned(), vtx2xyz.to_owned()),
                 ShapeType::Sphere { radius } => {
-                    let (tri2vtx, vtx2xyz) =
+                    let trimesh =
                         del_msh_cpu::trimesh3_primitive::sphere_yup::<usize, f32>(*radius, 32, 32);
-                    (tri2vtx, vtx2xyz)
+                    (trimesh.tri2vtx, trimesh.vtx2xyz)
                 }
             };
             let vtx2xyz_world = del_msh_cpu::vtx2xyz::transform_homogeneous(
@@ -261,31 +270,24 @@ pub fn write_wavefront_obj_file_from_camera_view(
             &mut vtx2xyz_out,
             &tri2vtx,
             &vtx2xyz_camlcl,
-            3,
         );
     }
-    del_msh_cpu::io_obj::save_tri2vtx_vtx2xyz(file_name, &tri2vtx_out, &vtx2xyz_out, 3)?;
+    del_msh_cpu::io_wavefront_obj::save_tri2vtx_vtx2xyz(file_name, &tri2vtx_out, &vtx2xyz_out)?;
     Ok(())
 }
 
 pub fn triangle_mesh_normal_at(
-    tri2vtx: &[usize],
-    vtx2xyz: &[f32],
-    vtx2nrm: &[f32],
+    tri2vtx: &[[usize; 3]],
+    vtx2xyz: &[[f32; 3]],
+    vtx2nrm: &[[f32; 3]],
     pos: &[f32; 3],
     i_tri: usize,
 ) -> [f32; 3] {
-    assert!(i_tri < tri2vtx.len() / 3);
-    let iv0 = tri2vtx[i_tri * 3];
-    let iv1 = tri2vtx[i_tri * 3 + 1];
-    let iv2 = tri2vtx[i_tri * 3 + 2];
-    let p0 = arrayref::array_ref![vtx2xyz, iv0 * 3, 3];
-    let p1 = arrayref::array_ref![vtx2xyz, iv1 * 3, 3];
-    let p2 = arrayref::array_ref![vtx2xyz, iv2 * 3, 3];
+    assert!(i_tri < tri2vtx.len());
+    let [iv0, iv1, iv2] = tri2vtx[i_tri];
+    let (p0, p1, p2) = (&vtx2xyz[iv0], &vtx2xyz[iv1], &vtx2xyz[iv2]);
     let bc = del_geo_core::tri3::to_barycentric_coords(p0, p1, p2, pos);
-    let n0 = arrayref::array_ref![vtx2nrm, iv0 * 3, 3];
-    let n1 = arrayref::array_ref![vtx2nrm, iv1 * 3, 3];
-    let n2 = arrayref::array_ref![vtx2nrm, iv2 * 3, 3];
+    let (n0, n1, n2) = (&vtx2nrm[iv0], &vtx2nrm[iv1], &vtx2nrm[iv2]);
     let n = [
         bc[0] * n0[0] + bc[1] * n1[0] + bc[2] * n2[0],
         bc[0] * n0[1] + bc[1] * n1[1] + bc[2] * n2[1],

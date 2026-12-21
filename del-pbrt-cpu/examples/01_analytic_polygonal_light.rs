@@ -27,8 +27,9 @@ fn radiance(ray: &Ray, vtx2xyz: &[f64], _rng: &mut rand::rngs::ThreadRng) -> [f6
         }
     }
     {
+        use slice_of_array::SliceNestExt;
         let hd = del_msh_cpu::polyloop3::winding_number(
-            vtx2xyz,
+            vtx2xyz.nest(),
             ray.o.as_slice().try_into().unwrap(),
             ray.d.as_slice().try_into().unwrap(),
         );

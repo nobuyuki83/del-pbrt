@@ -6,9 +6,9 @@ pub struct AreaLight {
 pub fn sampling_light(
     tri2cumsumarea: &[f32],
     r2: [f32; 2],
-    tri2vtx: &[usize],
-    vtx2xyz: &[f32],
-    vtx2nrm: &[f32],
+    tri2vtx: &[[usize; 3]],
+    vtx2xyz: &[[f32; 3]],
+    vtx2nrm: &[[f32; 3]],
 ) -> ([f32; 3], [f32; 3]) {
     let (i_tri_light, r1, r2) =
         del_msh_cpu::trimesh::sample_uniformly(tri2cumsumarea, r2[0], r2[1]);

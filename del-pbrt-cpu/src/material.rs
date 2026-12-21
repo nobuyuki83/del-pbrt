@@ -1,3 +1,4 @@
+use rand::RngExt;
 #[derive(Debug)]
 pub enum Material {
     None,

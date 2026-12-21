@@ -23,7 +23,7 @@ pub fn sample_checkerboard(
 
     let d = (u * uscale).floor() + (v * vscale).floor();
 
-    if d as usize % 2 == 0 {
+    if (d as usize).is_multiple_of(2) {
         [tex1[0], tex1[1], tex1[2]]
     } else {
         [tex2[0], tex2[1], tex2[2]]
