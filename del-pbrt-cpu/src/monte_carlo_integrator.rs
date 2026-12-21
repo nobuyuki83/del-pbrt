@@ -16,6 +16,17 @@ pub trait Scene {
         minimum_roughness: f32,
     ) -> [f32; 3];
 
+    /// pdf (w.r.t. the solid angle) that `sample_brdf` samples `ray_out_normalized`.
+    /// Used for the MIS weight of the light sampling.
+    fn pdf_brdf(
+        &self,
+        i_shape_entity: usize,
+        obj_nrm: &[f32; 3],
+        ray_in_outward_normalized: &[f32; 3],
+        ray_out_normalized: &[f32; 3],
+        minimum_roughness: f32,
+    ) -> f32;
+
     /// `uvec_ray_in_outward` should be facing outward (same direction as `obj_nrm`)
     fn sample_brdf<Rng: rand::Rng>(
         &self,
@@ -222,15 +233,23 @@ where
             if let Some((li_light, pdf_light, uvec_hit2light)) =
                 scene.sample_light(&hit_pos_w_offset, hit_i_shape_entity, rng)
             {
+                let ray_in_outward = ray_dir.scale(-1.).normalize();
                 let brdf_hit = scene.eval_brdf(
                     hit_i_shape_entity,
                     &hit_nrm,
-                    &ray_dir.scale(-1.).normalize(),
+                    &ray_in_outward,
                     &uvec_hit2light,
                     max_roughness,
                 );
                 let cos_hit = vec3::dot(&uvec_hit2light, &hit_nrm);
-                let pdf_brdf = cos_hit * std::f32::consts::FRAC_1_PI;
+                // pdf that the material sampling would have chosen this direction
+                let pdf_brdf = scene.pdf_brdf(
+                    hit_i_shape_entity,
+                    &hit_nrm,
+                    &ray_in_outward,
+                    &uvec_hit2light,
+                    max_roughness,
+                );
                 let mis_weight_light = pdf_light / (pdf_light + pdf_brdf);
                 let lo_light = vec3::element_wise_mult(
                     &brdf_hit,

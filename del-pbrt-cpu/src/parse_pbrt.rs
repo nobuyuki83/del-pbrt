@@ -255,17 +255,24 @@ pub fn parse_material(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<crate::materi
                 materials.push(crate::material::Material::Cond(mat))
             }
             "coateddiffuse" => {
-                let uroughness = get_f32_from_params("uroughness", &mat.params).unwrap();
-                let vroughness = get_f32_from_params("vroughness", &mat.params).unwrap();
+                // "uroughness"/"vroughness" fall back to "roughness" (default 0) as in pbrt-v4
+                let roughness = get_f32_from_params("roughness", &mat.params).unwrap_or(0.0);
+                let uroughness =
+                    get_f32_from_params("uroughness", &mat.params).unwrap_or(roughness);
+                let vroughness =
+                    get_f32_from_params("vroughness", &mat.params).unwrap_or(roughness);
                 let reflectance = get_f32_array3_from_params("reflectance", &mat.params)
                     .unwrap_or([1.0, 1.0, 1.0]);
-                let remaproughness = get_bool_from_params("remaproughness", &mat.params).unwrap();
+                let remaproughness =
+                    get_bool_from_params("remaproughness", &mat.params).unwrap_or(true);
 
+                let eta = get_f32_from_params("eta", &mat.params).unwrap_or(1.5);
                 let coadiff = crate::material::CoatedDiffuse {
                     uroughness,
                     vroughness,
                     reflectance,
                     remaproughness,
+                    eta,
                 };
                 materials.push(crate::material::Material::CoaDiff(coadiff))
             }
@@ -326,19 +333,35 @@ pub fn parse_shapes(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<ShapeEntity> {
                     .map(|v| [v[0] as usize, v[1] as usize, v[2] as usize])
                     .collect();
                 let vtx2xyz: Vec<[f32; 3]> = positions.nest().to_vec();
-                let tri2cumsumarea = if shape_entity.area_light_index.is_some() {
-                    let tri2cumsumarea =
-                        del_msh_cpu::trimesh::tri2cumsumarea(&tri2vtx, positions, 3);
-                    Some(tri2cumsumarea)
-                } else {
-                    None
-                };
-                crate::shape::ShapeType::TriangleMesh {
+                crate::shape::ShapeType::new_triangle_mesh(
                     tri2vtx,
                     vtx2xyz,
-                    vtx2nrm: normals.nest().to_vec(),
-                    tri2cumsumarea,
-                }
+                    normals.nest().to_vec(),
+                    shape_entity.area_light_index.is_some(),
+                )
+            }
+            del_pbrt_pbrt4_parser::types::Shape::LoopSubdiv {
+                levels,
+                indices,
+                positions,
+                ..
+            } => {
+                use slice_of_array::SliceNestExt;
+                let tri2vtx: Vec<[usize; 3]> = indices
+                    .chunks_exact(3)
+                    .map(|v| [v[0] as usize, v[1] as usize, v[2] as usize])
+                    .collect();
+                let (tri2vtx, vtx2xyz) = del_msh_cpu::trimesh3_subdiv_loop::subdivide(
+                    &tri2vtx,
+                    positions.nest(),
+                    (*levels).max(0) as usize,
+                );
+                crate::shape::ShapeType::new_triangle_mesh(
+                    tri2vtx,
+                    vtx2xyz,
+                    vec![],
+                    shape_entity.area_light_index.is_some(),
+                )
             }
             del_pbrt_pbrt4_parser::types::Shape::Sphere { radius, .. } => {
                 crate::shape::ShapeType::Sphere { radius: *radius }

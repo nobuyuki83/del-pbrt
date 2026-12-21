@@ -189,7 +189,9 @@ impl Scene {
                     current_state.transform_matrix *= Mat4::from_scale(Vec3::from(v));
                 }
                 Element::Rotate { angle, v } => {
-                    current_state.transform_matrix *= Mat4::from_axis_angle(Vec3::from(v), angle);
+                    // pbrt gives the angle in degrees around an arbitrary (not necessarily unit) axis
+                    current_state.transform_matrix *=
+                        Mat4::from_axis_angle(Vec3::from(v).normalize(), angle.to_radians());
                 }
                 Element::LookAt { eye, look_at, up } => {
                     current_state.transform_matrix *=
@@ -351,7 +353,12 @@ impl Scene {
                 // shape definitions until the end of the current attribute scope or until a new material is defined.
                 Element::Material { ty, mut params } => {
                     params.extend(&current_state.material_params);
-                    let material = Material::new(ty, params, &named_textures)?;
+                    let mut material = Material::new(ty, params, &named_textures)?;
+                    // For the `Material` directive, the material type is given directly
+                    // (not via the "string type" parameter as in `MakeNamedMaterial`).
+                    if material.attributes.is_empty() {
+                        material.attributes = ty.to_string();
+                    }
 
                     let index = scene.materials.len();
                     scene.materials.push(material);
@@ -546,6 +553,20 @@ Include "1.pbrt" # Include shap directly
 
         debug_assert_eq!(scene.shapes.len(), 2);
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_rotate_in_degrees() -> Result<()> {
+        let data = r#"
+WorldBegin
+Rotate 90 0 0 2
+Shape "sphere"
+        "#;
+        let scene = Scene::load(data, None)?;
+        // rotating x-axis by 90 degrees around z-axis gives y-axis
+        let x = scene.shapes[0].transform.transform_vector3(Vec3::X);
+        assert!((x - Vec3::Y).length() < 1.0e-6, "{x:?}");
         Ok(())
     }
 

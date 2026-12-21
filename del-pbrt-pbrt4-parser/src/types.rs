@@ -698,6 +698,16 @@ pub enum Shape {
     /// pbrt can also directly read triangle meshes specified in the PLY mesh file format, via the "plymesh" shape.
     /// TODO: Support loading ply files.
     PlyMesh { filename: String },
+    /// Loop subdivision surface defined by the control triangle mesh.
+    LoopSubdiv {
+        alpha: f32,
+        /// The number of levels of refinement to compute in the subdivision algorithm.
+        levels: i32,
+        /// Indices of the control triangle mesh (multiple of three).
+        indices: Vec<i32>,
+        /// Positions of the control mesh vertices.
+        positions: Vec<f32>,
+    },
 }
 
 impl Shape {
@@ -766,6 +776,16 @@ impl Shape {
                     .to_string();
 
                 Shape::PlyMesh { filename }
+            }
+            "loopsubdiv" => {
+                let indices = params.integers("indices")?.unwrap_or_default();
+                debug_assert_eq!(indices.len() % 3, 0);
+                Shape::LoopSubdiv {
+                    alpha,
+                    levels: params.integer("levels", 3)?,
+                    indices,
+                    positions: params.floats("P")?.unwrap_or_default(),
+                }
             }
             _ => return Err(Error::InvalidObjectType),
         };

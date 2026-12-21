@@ -159,6 +159,24 @@ impl del_pbrt_cpu::monte_carlo_integrator::Scene for MyScene {
         1.0 / area / geo_term
     }
 
+    fn pdf_brdf(
+        &self,
+        i_shape_entity: usize,
+        obj_nrm: &[f32; 3],
+        ray_in_outward_normalized: &[f32; 3],
+        ray_out_normalized: &[f32; 3],
+        _min_roughness: f32,
+    ) -> f32 {
+        let i_material = self.shape_entities[i_shape_entity].material_index.unwrap();
+        del_pbrt_cpu::material::pdf_brdf(
+            &self.materials[i_material],
+            obj_nrm,
+            ray_in_outward_normalized,
+            ray_out_normalized,
+            0.0,
+        )
+    }
+
     fn sample_brdf<RNG>(
         &self,
         obj_nrm: &[f32; 3],

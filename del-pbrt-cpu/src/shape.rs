@@ -114,6 +114,10 @@ pub enum ShapeType {
         vtx2xyz: Vec<[f32; 3]>,
         vtx2nrm: Vec<[f32; 3]>,
         tri2cumsumarea: Option<Vec<f32>>,
+        /// BVH tree (`node2tri_btree` of `del_msh_cpu::search_bvh3`)
+        bvhnodes: Vec<[usize; 3]>,
+        /// AABB of each BVH node
+        bvhnode2aabb: Vec<[f32; 6]>,
     },
     Sphere {
         radius: f32,
@@ -121,6 +125,38 @@ pub enum ShapeType {
 }
 
 impl ShapeType {
+    /// make a triangle mesh with BVH for ray casting
+    /// * `is_light` - compute the cumulative sum of triangle areas used for light sampling
+    pub fn new_triangle_mesh(
+        tri2vtx: Vec<[usize; 3]>,
+        vtx2xyz: Vec<[f32; 3]>,
+        vtx2nrm: Vec<[f32; 3]>,
+        is_light: bool,
+    ) -> Self {
+        let tri2cumsumarea = if is_light {
+            use slice_of_array::SliceFlatExt;
+            Some(del_msh_cpu::trimesh::tri2cumsumarea(
+                &tri2vtx,
+                vtx2xyz.flat(),
+                3,
+            ))
+        } else {
+            None
+        };
+        let bvhnodes = del_msh_cpu::bvhnodes_morton::from_triangle_mesh(&tri2vtx, &vtx2xyz);
+        let bvhnode2aabb = del_msh_cpu::bvhnode2aabb3::from_uniform_mesh_with_bvh(
+            0, &bvhnodes, &tri2vtx, &vtx2xyz, None,
+        );
+        ShapeType::TriangleMesh {
+            tri2vtx,
+            vtx2xyz,
+            vtx2nrm,
+            tri2cumsumarea,
+            bvhnodes,
+            bvhnode2aabb,
+        }
+    }
+
     pub fn sample_uniform(&self, rnd: &[f32; 2]) -> ([f32; 3], [f32; 3], f32) {
         match self {
             ShapeType::TriangleMesh {
@@ -178,16 +214,24 @@ pub fn intersection_ray_against_shape_entities(
         let ray_dir_objlcl = mat4_col_major::transform_direction(&transform_world2objlcl, ray_dir);
         match &shape_entity.shape {
             ShapeType::TriangleMesh {
-                tri2vtx, vtx2xyz, ..
+                tri2vtx,
+                vtx2xyz,
+                bvhnodes,
+                bvhnode2aabb,
+                ..
             } => {
-                if let Some((t, i_tri)) =
-                    del_msh_cpu::trimesh3_search_bruteforce::first_intersection_ray(
-                        &ray_org_objlcl,
-                        &ray_dir_objlcl,
+                if let Some((t, i_tri, _bc)) = del_msh_cpu::search_bvh3::first_intersection_ray(
+                    &ray_org_objlcl,
+                    &ray_dir_objlcl,
+                    &del_msh_cpu::search_bvh3::TriMesh3WithBvhRef {
                         tri2vtx,
                         vtx2xyz,
-                    )
-                {
+                        node2tri_btree: bvhnodes,
+                        node2aabb: bvhnode2aabb,
+                    },
+                    0,
+                    f32::INFINITY,
+                ) {
                     if t < t_min && t > 0f32 {
                         t_min = t;
                         i_shape_entity_min = i_shape_entity;
