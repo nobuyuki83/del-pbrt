@@ -15,7 +15,7 @@ use del_pbrt_cpu::light::AreaLight;
 use del_pbrt_cpu::material::Material;
 use rand::RngExt;
 
-struct MyScene {
+pub struct MyScene {
     accel: Accel,
     materials: Vec<Material>,
     area_lights: Vec<AreaLight>,
@@ -28,7 +28,10 @@ struct MyScene {
 }
 
 impl MyScene {
-    fn new(file_path: &str, is_tlas: bool) -> anyhow::Result<(Self, del_pbrt_cpu::camera::Camera)> {
+    pub fn new(
+        file_path: &str,
+        is_tlas: bool,
+    ) -> anyhow::Result<(Self, del_pbrt_cpu::camera::Camera)> {
         let scene = del_pbrt_pbrt4_parser::Scene::from_file(file_path)?;
         let camera = del_pbrt_cpu::pbrt_loader::load_camera(&scene);
         let materials = del_pbrt_cpu::pbrt_loader::load_materials(&scene, file_path);
@@ -55,7 +58,7 @@ impl MyScene {
         Ok((my_scene, camera))
     }
 
-    fn first_hit(&self, ray_org: &[f32; 3], ray_dir: &[f32; 3], t_max: f32) -> Option<Hit> {
+    pub fn first_hit(&self, ray_org: &[f32; 3], ray_dir: &[f32; 3], t_max: f32) -> Option<Hit> {
         if self.is_tlas {
             self.accel.first_hit(ray_org, ray_dir, t_max)
         } else {
