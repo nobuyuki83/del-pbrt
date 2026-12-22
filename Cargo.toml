@@ -30,18 +30,20 @@ rayon = "1.10.0"
 # internal
 del-pbrt-pbrt4-parser = {path="del-pbrt-pbrt4-parser"}
 
+# Switch the dependencies below by commenting out lines.
+# Use only one of the three sections for each crate.
+
 # for development
-del-geo-core = { path = "../del-geo/del-geo-core" }
-del-msh-cpu = { path = "../del-msh/del-msh-cpu" }
-# del-canvas = {path = "../del-canvas"}
+# del-geo-core = { path = "../del-geo/del-geo-core" }
+# del-msh-cpu = { path = "../del-msh/del-msh-cpu" }
+# del-canvas = { path = "../del-canvas" }
 
-# for git push
-# del-geo-core = { git = "https://github.com/nobuyuki83/del-geo.git"}
-# del-msh-cpu = { git = "https://github.com/nobuyuki83/del-msh.git" }
-del-canvas = {git="https://github.com/nobuyuki83/del-canvas.git"}
+# for GitHub push
+del-geo-core = { git = "https://github.com/nobuyuki83/del-geo.git", version = "0.1.43" }
+del-msh-cpu = { git = "https://github.com/nobuyuki83/del-msh.git", version = "0.1.53" }
+del-canvas = { git = "https://github.com/nobuyuki83/del-canvas.git" }
 
 # for deploy
-# del-geo-core = "=0.1.33"
-# del-msh-core = "=0.1.37"
-# del-canvas = "=0.1.2"
-# for deploy
+# del-geo-core = "=0.1.43"
+# del-msh-cpu = "=0.1.53"
+# del-canvas = "=0.1.11"

@@ -8,7 +8,14 @@ A Rust workspace for experimenting with rendering techniques.
 
 ## Before committing
 
-Always run the following before committing, and make sure both pass (the same checks as the CI in `.github/workflows/rust.yml`).
+1. Check if there is no local external dependency specified by path outside this workspace.
+   - Look at the `Cargo.toml` files of the workspace and its crates.
+     A path dependency inside this workspace (e.g., `del-pbrt-pbrt4-parser = {path="del-pbrt-pbrt4-parser"}`) is fine,
+     and so is a commented-out line.
+   - If there is any path dependency outside this workspace (e.g., `del-msh-cpu = { path = "../del-msh/del-msh-cpu" }`),
+     abort the commit and tell the user which dependencies they are.
+     Such a commit does not build on the CI or on other machines.
+2. Run `cargo fmt` and `cargo clippy -- -D warnings`, and make sure both pass (the same checks as the CI in `.github/workflows/rust.yml`).
 
 ```sh
 cargo fmt
