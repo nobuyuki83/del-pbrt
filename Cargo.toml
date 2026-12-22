@@ -14,7 +14,6 @@ repository = "https://github.com/nobuyuki83/del-raycast/"
 license = "MIT"
 
 [workspace.dependencies]
-nalgebra = "0.33.2"
 rand = "0.10.1"
 rand_chacha = "0.10.0"
 num-traits = "0.2.19"

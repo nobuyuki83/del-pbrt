@@ -1,17 +1,17 @@
 #[derive(Debug)]
 pub enum Texture {
-    Checkerboard(CheckerBoardTexture),
+    Checkerboard(Checkerboard),
 }
 
 #[derive(Debug)]
-pub struct CheckerBoardTexture {
+pub struct Checkerboard {
     pub uscale: f32,
     pub vscale: f32,
     pub tex1: [f32; 3],
     pub tex2: [f32; 3],
 }
 
-pub fn sample_checkerboard(
+pub fn eval_checkerboard(
     uv: &[f32; 2],
     uscale: f32,
     vscale: f32,

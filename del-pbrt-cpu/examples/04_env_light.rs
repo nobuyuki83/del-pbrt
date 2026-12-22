@@ -25,14 +25,14 @@ pub fn calc_grayscale(input_img: &[f32], w: usize, h: usize) -> Vec<f32> {
 
 pub fn material_sampling(
     scene: &MyScene,
-    camera: &del_pbrt_cpu::parse_pbrt::Camera,
+    camera: &del_pbrt_cpu::camera::Camera,
 ) -> anyhow::Result<(), anyhow::Error> {
     // material sampling
     let samples = 1024;
     let shoot_ray = |i_pix: usize, pix: &mut image::Rgb<f32>| {
         let ih = i_pix / camera.img_shape.0;
         let iw = i_pix % camera.img_shape.0;
-        let (ray_org, ray_dir) = del_pbrt_cpu::cam_pbrt::cast_ray_plus_z(
+        let (ray_org, ray_dir) = del_pbrt_cpu::camera::cast_ray_plus_z(
             (iw, ih),
             (0., 0.),
             camera.img_shape,
@@ -125,7 +125,7 @@ pub fn material_sampling(
 
 pub fn light_sampling(
     scene: &MyScene,
-    camera: &del_pbrt_cpu::parse_pbrt::Camera,
+    camera: &del_pbrt_cpu::camera::Camera,
 ) -> anyhow::Result<(), anyhow::Error> {
     // light sampling
     let samples = 256;
@@ -139,7 +139,7 @@ pub fn light_sampling(
         use rand::SeedableRng;
         let mut rng = rand_chacha::ChaChaRng::seed_from_u64(i_pix as u64);
         let pix = arrayref::array_mut_ref![pix, 0, 3];
-        let (ray_org, ray_dir) = del_pbrt_cpu::cam_pbrt::cast_ray_plus_z(
+        let (ray_org, ray_dir) = del_pbrt_cpu::camera::cast_ray_plus_z(
             (i_pix % camera.img_shape.0, i_pix / camera.img_shape.0),
             (0., 0.),
             camera.img_shape,
@@ -217,7 +217,7 @@ pub fn light_sampling(
     Ok(())
 }
 
-fn parse_pbrt_file(file_path: &str) -> anyhow::Result<(MyScene, del_pbrt_cpu::parse_pbrt::Camera)> {
+fn parse_pbrt_file(file_path: &str) -> anyhow::Result<(MyScene, del_pbrt_cpu::camera::Camera)> {
     let scene = del_pbrt_pbrt4_parser::Scene::from_file(file_path)?;
     /*
     {
@@ -250,12 +250,12 @@ fn parse_pbrt_file(file_path: &str) -> anyhow::Result<(MyScene, del_pbrt_cpu::pa
     let transform_world2lcl_env =
         del_geo_core::mat4_col_major::try_inverse_with_pivot(&transform_lcl2world_env).unwrap();
     let (tex_shape, tex_data) = {
-        let pfm = del_pbrt_cpu::io_pfm::PFM::read_from(path_env)?;
+        let pfm = del_pbrt_cpu::image_io::Pfm::read_from(path_env)?;
         ((pfm.w, pfm.h), pfm.data)
     };
-    let camera = del_pbrt_cpu::parse_pbrt::camera(&scene);
-    let materials = del_pbrt_cpu::parse_pbrt::parse_material(&scene);
-    let shape_entities = del_pbrt_cpu::parse_pbrt::parse_shapes(&scene);
+    let camera = del_pbrt_cpu::pbrt_loader::load_camera(&scene);
+    let materials = del_pbrt_cpu::pbrt_loader::load_materials(&scene);
+    let shape_entities = del_pbrt_cpu::pbrt_loader::load_shapes(&scene);
     assert_eq!(shape_entities.len(), 1);
     //
     // Get the area light source
@@ -298,7 +298,7 @@ fn main() -> anyhow::Result<()> {
         // mirror reflection
         let shoot_ray = |i_pix: usize, pix: &mut [f32]| {
             let pix = arrayref::array_mut_ref![pix, 0, 3];
-            let (ray_org, ray_dir) = del_pbrt_cpu::cam_pbrt::cast_ray_plus_z(
+            let (ray_org, ray_dir) = del_pbrt_cpu::camera::cast_ray_plus_z(
                 (i_pix % camera.img_shape.0, i_pix / camera.img_shape.0),
                 (0., 0.),
                 camera.img_shape,

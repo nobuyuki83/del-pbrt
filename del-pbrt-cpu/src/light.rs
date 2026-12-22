@@ -3,7 +3,7 @@ pub struct AreaLight {
     pub two_sided: bool,
 }
 
-pub fn sampling_light(
+pub fn sample_trimesh_light(
     tri2cumsumarea: &[f32],
     r2: [f32; 2],
     tri2vtx: &[[usize; 3]],

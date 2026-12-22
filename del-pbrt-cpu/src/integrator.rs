@@ -9,32 +9,32 @@ pub trait Scene {
 
     fn eval_brdf(
         &self,
-        itrimsh: usize,
+        i_shape_entity: usize,
         obj_nrm: &[f32; 3],
-        ray_in_outward_normlized: &[f32; 3],
-        ray_out_normalized: &[f32; 3],
-        minimum_roughness: f32,
+        wi_world: &[f32; 3],
+        wo_world: &[f32; 3],
+        min_roughness: f32,
     ) -> [f32; 3];
 
-    /// pdf (w.r.t. the solid angle) that `sample_brdf` samples `ray_out_normalized`.
+    /// pdf (w.r.t. the solid angle) that `sample_brdf` samples `wo_world`.
     /// Used for the MIS weight of the light sampling.
     fn pdf_brdf(
         &self,
         i_shape_entity: usize,
         obj_nrm: &[f32; 3],
-        ray_in_outward_normalized: &[f32; 3],
-        ray_out_normalized: &[f32; 3],
-        minimum_roughness: f32,
+        wi_world: &[f32; 3],
+        wo_world: &[f32; 3],
+        min_roughness: f32,
     ) -> f32;
 
-    /// `uvec_ray_in_outward` should be facing outward (same direction as `obj_nrm`)
+    /// `wi_world` should be facing outward (same side as `obj_nrm`)
     fn sample_brdf<Rng: rand::Rng>(
         &self,
         obj_nrm: &[f32; 3],
-        uvec_ray_in_outward: &[f32; 3],
+        wi_world: &[f32; 3],
         i_shape_entity: usize,
         rng: &mut Rng,
-        minimum_roughness: f32,
+        min_roughness: f32,
     ) -> Option<([f32; 3], [f32; 3], f32)>;
 
     /// # Return
@@ -75,7 +75,7 @@ where
     let mut ray_org: [f32; 3] = ray_org_ini.to_owned();
     let mut ray_dir: [f32; 3] = ray_dir_ini.to_owned();
     for _i_depth in 0..max_depth {
-        let Some((hit_pos, hit_nrm, hit_emission, _hit_roughness, hit_itrimsh)) =
+        let Some((hit_pos, hit_nrm, hit_emission, _hit_roughness, hit_i_shape_entity)) =
             scene.hit_position_normal_emission_roughness_at_ray_intersection(&ray_org, &ray_dir)
         else {
             break;
@@ -85,7 +85,7 @@ where
         let Some((ray_dir_next, brdf, pdf)) = scene.sample_brdf(
             &hit_nrm,
             &ray_dir.scale(-1f32).normalize(),
-            hit_itrimsh,
+            hit_i_shape_entity,
             rng,
             0.0,
         ) else {

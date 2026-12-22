@@ -8,18 +8,18 @@ struct AreaLightGeometry {
 
 struct MyScene {
     shape_entities: Vec<del_pbrt_cpu::shape::ShapeEntity>,
-    area_lights: Vec<del_pbrt_cpu::area_light::AreaLight>,
+    area_lights: Vec<del_pbrt_cpu::light::AreaLight>,
     materials: Vec<del_pbrt_cpu::material::Material>,
     area_light_geometries: Vec<AreaLightGeometry>,
     is_light_sample_uniform: bool,
 }
 
-fn parse_pbrt_file(file_path: &str) -> anyhow::Result<(MyScene, del_pbrt_cpu::parse_pbrt::Camera)> {
+fn parse_pbrt_file(file_path: &str) -> anyhow::Result<(MyScene, del_pbrt_cpu::camera::Camera)> {
     let scene = del_pbrt_pbrt4_parser::Scene::from_file(file_path)?;
-    let camera = del_pbrt_cpu::parse_pbrt::camera(&scene);
-    let materials = del_pbrt_cpu::parse_pbrt::parse_material(&scene);
-    let area_lights = del_pbrt_cpu::parse_pbrt::parse_area_light(&scene);
-    let shape_entities = del_pbrt_cpu::parse_pbrt::parse_shapes(&scene);
+    let camera = del_pbrt_cpu::pbrt_loader::load_camera(&scene);
+    let materials = del_pbrt_cpu::pbrt_loader::load_materials(&scene);
+    let area_lights = del_pbrt_cpu::pbrt_loader::load_area_lights(&scene);
+    let shape_entities = del_pbrt_cpu::pbrt_loader::load_shapes(&scene);
     let area_light_geometries = {
         let mut area_light_geometries = vec![AreaLightGeometry::default(); area_lights.len()];
         for (i_shape_entity, shape_entity) in shape_entities.iter().enumerate() {
@@ -153,7 +153,7 @@ impl MyScene {
     }
 }
 
-impl del_pbrt_cpu::monte_carlo_integrator::Scene for MyScene {
+impl del_pbrt_cpu::integrator::Scene for MyScene {
     fn eval_brdf(
         &self,
         i_shape_entity: usize,
@@ -251,7 +251,7 @@ impl del_pbrt_cpu::monte_carlo_integrator::Scene for MyScene {
         };
         let hit_pos_world = del_geo_core::vec3::axpy(t, &ray_dir, &ray_org);
         let se = &self.shape_entities[i_shape_entity];
-        let hit_nrm_world = del_pbrt_cpu::shape::normal_at(se, &hit_pos_world, i_elem);
+        let hit_nrm_world = del_pbrt_cpu::shape::shape_entity_normal_at(se, &hit_pos_world, i_elem);
         let hit_emission = if let Some(ial) = se.area_light_index {
             self.area_lights[ial]
                 .spectrum_rgb
@@ -264,8 +264,8 @@ impl del_pbrt_cpu::monte_carlo_integrator::Scene for MyScene {
             let material = &self.materials[i_material];
             match material {
                 del_pbrt_cpu::material::Material::None => 100f32,
-                del_pbrt_cpu::material::Material::Diff(_diff) => 100f32,
-                del_pbrt_cpu::material::Material::Cond(cond) => {
+                del_pbrt_cpu::material::Material::Diffuse(_diff) => 100f32,
+                del_pbrt_cpu::material::Material::Conductor(cond) => {
                     cond.uroughness.max(cond.vroughness)
                 }
                 _ => panic!("Not implement material for roughness"),
@@ -318,7 +318,7 @@ fn mc_integration(
     integration_type: IntegrationType,
     str_type: &str,
     scene: &MyScene,
-    camera: &del_pbrt_cpu::parse_pbrt::Camera,
+    camera: &del_pbrt_cpu::camera::Camera,
     num_sample: usize,
     max_depth: usize,
     img_gt: &[f32],
@@ -338,10 +338,10 @@ fn mc_integration(
                 ],
             );
             let rad = match integration_type {
-                IntegrationType::PathTracing => del_pbrt_cpu::monte_carlo_integrator::radiance_pt(
+                IntegrationType::PathTracing => del_pbrt_cpu::integrator::radiance_pt(
                     &ray0_org, &ray0_dir, scene, max_depth, &mut rng,
                 ),
-                IntegrationType::Mis => del_pbrt_cpu::monte_carlo_integrator::radiance_mis(
+                IntegrationType::Mis => del_pbrt_cpu::integrator::radiance_mis(
                     &ray0_org,
                     &ray0_dir,
                     scene,
@@ -349,16 +349,14 @@ fn mc_integration(
                     &mut rng,
                     is_increasing_roughness,
                 ),
-                IntegrationType::NextEventEstimation => {
-                    del_pbrt_cpu::monte_carlo_integrator::radiance_nee(
-                        &ray0_org,
-                        &ray0_dir,
-                        scene,
-                        max_depth,
-                        &mut rng,
-                        is_increasing_roughness,
-                    )
-                }
+                IntegrationType::NextEventEstimation => del_pbrt_cpu::integrator::radiance_nee(
+                    &ray0_org,
+                    &ray0_dir,
+                    scene,
+                    max_depth,
+                    &mut rng,
+                    is_increasing_roughness,
+                ),
             };
             l_o = del_geo_core::vec3::add(&l_o, &rad);
         }

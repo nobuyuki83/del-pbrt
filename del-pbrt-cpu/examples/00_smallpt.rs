@@ -176,7 +176,12 @@ fn main() {
     ];
     let mut rng = rand::rng();
     let samps = 16;
-    let cam = del_pbrt_cpu::cam3::Camera3::new(1024, 768, [50., 52., 295.6], [0., -0.042612, -1.]);
+    let cam = del_pbrt_cpu::camera::SmallptCamera::new(
+        1024,
+        768,
+        [50., 52., 295.6],
+        [0., -0.042612, -1.],
+    );
     let mut img = Vec::<image::Rgb<f32>>::new();
     img.resize(cam.w * cam.h, image::Rgb([0_f32; 3]));
     for y in 0..cam.h {

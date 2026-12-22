@@ -1,18 +1,11 @@
-use crate::area_light::AreaLight;
+//! Convert a scene parsed by `del_pbrt_pbrt4_parser` into the data structures of this renderer.
+
+use crate::camera::Camera;
+use crate::light::AreaLight;
 use crate::shape::ShapeEntity;
 use ply_rs::ply::PropertyAccess;
 
-pub struct Camera {
-    pub camera_fov: f32,
-    /// this transformation actually flip the scene in x direction.
-    /// the camera is looking from -z to +z direction
-    pub transform_world2camlcl: [f32; 16],
-    /// inverse of `transform_world2camlcl'
-    pub transform_camlcl2world: [f32; 16],
-    pub img_shape: (usize, usize),
-}
-
-pub fn camera(scene: &del_pbrt_pbrt4_parser::Scene) -> Camera {
+pub fn load_camera(scene: &del_pbrt_pbrt4_parser::Scene) -> Camera {
     let camera = scene.camera.as_ref().unwrap();
     let transform = camera.transform.to_cols_array();
     // dbg!(&camera.params);
@@ -32,22 +25,6 @@ pub fn camera(scene: &del_pbrt_pbrt4_parser::Scene) -> Camera {
     }
 }
 
-impl Camera {
-    /// # Return
-    /// `(ray_org: [f32;3], ray_dir [f32;3])`
-    /// ray_org: camera focus point
-    /// ray_dir: ray direction (not normalized)
-    pub fn ray(&self, i_pix: usize, offset: [f32; 2]) -> ([f32; 3], [f32; 3]) {
-        crate::cam_pbrt::cast_ray_plus_z(
-            (i_pix % self.img_shape.0, i_pix / self.img_shape.0),
-            offset.into(),
-            self.img_shape,
-            self.camera_fov,
-            self.transform_camlcl2world,
-        )
-    }
-}
-
 // material index, area light index, tri2vtx, vtx2xyz,normals,uvs
 type Trimesh3Data = (
     usize,
@@ -59,7 +36,7 @@ type Trimesh3Data = (
 );
 
 #[allow(clippy::type_complexity)]
-pub fn trimesh3_from_shape_entity(
+pub fn load_trimesh3(
     shape_entity: &del_pbrt_pbrt4_parser::ShapeEntity,
     path_file: &str,
 ) -> Option<Trimesh3Data> {
@@ -133,7 +110,7 @@ pub fn trimesh3_from_shape_entity(
     }
 }
 
-pub fn spectrum_from_light_entity(
+pub fn load_area_light_spectrum(
     area_light_entity: &del_pbrt_pbrt4_parser::types::AreaLight,
 ) -> Option<[f32; 3]> {
     match area_light_entity {
@@ -222,12 +199,12 @@ fn get_texture_index_from_material_param(
     None
 }
 
-pub fn parse_material(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<crate::material::Material> {
+pub fn load_materials(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<crate::material::Material> {
     let mut materials = Vec::<crate::material::Material>::with_capacity(scene.materials.len());
     for mat in scene.materials.iter() {
         match mat.attributes.as_str() {
             "diffuse" => {
-                let diff = crate::material::DiffuseMaterial {
+                let diff = crate::material::Diffuse {
                     reflectance: mat.reflectance.get_rgb(),
                     reflectance_texture: get_texture_index_from_material_param(
                         "reflectance",
@@ -236,7 +213,7 @@ pub fn parse_material(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<crate::materi
                     )
                     .unwrap_or(usize::MAX),
                 };
-                materials.push(crate::material::Material::Diff(diff));
+                materials.push(crate::material::Material::Diffuse(diff));
             }
             "conductor" => {
                 let uroughness = get_f32_from_params("uroughness", &mat.params).unwrap();
@@ -245,14 +222,14 @@ pub fn parse_material(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<crate::materi
                     .unwrap_or([1.0, 1.0, 1.0]);
                 let k = get_f32_array3_from_params("k", &mat.params).unwrap();
                 let eta = get_f32_array3_from_params("eta", &mat.params).unwrap();
-                let mat = crate::material::ConductorMaterial {
+                let mat = crate::material::Conductor {
                     uroughness,
                     vroughness,
                     reflectance,
                     k,
                     eta,
                 };
-                materials.push(crate::material::Material::Cond(mat))
+                materials.push(crate::material::Material::Conductor(mat))
             }
             "coateddiffuse" => {
                 // "uroughness"/"vroughness" fall back to "roughness" (default 0) as in pbrt-v4
@@ -267,14 +244,14 @@ pub fn parse_material(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<crate::materi
                     get_bool_from_params("remaproughness", &mat.params).unwrap_or(true);
 
                 let eta = get_f32_from_params("eta", &mat.params).unwrap_or(1.5);
-                let coadiff = crate::material::CoatedDiffuse {
+                let coated_diffuse = crate::material::CoatedDiffuse {
                     uroughness,
                     vroughness,
                     reflectance,
                     remaproughness,
                     eta,
                 };
-                materials.push(crate::material::Material::CoaDiff(coadiff))
+                materials.push(crate::material::Material::CoatedDiffuse(coated_diffuse))
             }
             "" => materials.push(crate::material::Material::None),
             _ => {
@@ -286,7 +263,7 @@ pub fn parse_material(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<crate::materi
     materials
 }
 
-pub fn parse_area_light(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<AreaLight> {
+pub fn load_area_lights(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<AreaLight> {
     let mut area_lights = Vec::<AreaLight>::new();
     for area_light in &scene.area_lights {
         match area_light {
@@ -317,7 +294,7 @@ pub fn parse_area_light(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<AreaLight> 
     area_lights
 }
 
-pub fn parse_shapes(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<ShapeEntity> {
+pub fn load_shapes(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<ShapeEntity> {
     let mut shape_entities = Vec::<ShapeEntity>::new();
     for shape_entity in scene.shapes.iter() {
         let shape = match &shape_entity.params {
@@ -390,8 +367,8 @@ pub fn parse_shapes(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<ShapeEntity> {
     shape_entities
 }
 
-pub fn parse_texture(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<crate::textures::Texture> {
-    let mut textures = Vec::<crate::textures::Texture>::with_capacity(scene.textures.len());
+pub fn load_textures(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<crate::texture::Texture> {
+    let mut textures = Vec::<crate::texture::Texture>::with_capacity(scene.textures.len());
     for tex in scene.textures.iter() {
         match tex.class.as_str() {
             "checkerboard" => {
@@ -400,17 +377,17 @@ pub fn parse_texture(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<crate::texture
                 let uscale = get_f32_from_params("uscale", &tex.params).unwrap();
                 let vscale = get_f32_from_params("vscale", &tex.params).unwrap();
 
-                let checker = crate::textures::CheckerBoardTexture {
+                let checker = crate::texture::Checkerboard {
                     uscale,
                     vscale,
                     tex1,
                     tex2,
                 };
-                textures.push(crate::textures::Texture::Checkerboard(checker));
+                textures.push(crate::texture::Texture::Checkerboard(checker));
             }
             _ => {
                 dbg!(&tex.class);
-                panic!("Texture paser not support");
+                panic!("Texture parser not support");
             }
         }
     }

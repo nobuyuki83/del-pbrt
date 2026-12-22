@@ -3,7 +3,7 @@ use itertools::Itertools;
 use std::fs::File;
 use std::io::BufReader;
 
-pub struct PFM {
+pub struct Pfm {
     pub data: Vec<f32>,
     pub w: usize,
     pub h: usize,
@@ -11,8 +11,8 @@ pub struct PFM {
     pub little_endian: bool,
 }
 
-impl PFM {
-    pub fn read_from<P: AsRef<std::path::Path>>(path: P) -> anyhow::Result<PFM> {
+impl Pfm {
+    pub fn read_from<P: AsRef<std::path::Path>>(path: P) -> anyhow::Result<Pfm> {
         use std::io::BufRead;
         use std::io::Read;
         let file = File::open(path)?;
@@ -25,7 +25,7 @@ impl PFM {
         let channels = match header {
             "PF" => 3, // color image
             "Pf" => 1, // grayscale image
-            _ => return Err(anyhow!("Invalid header of PFM")),
+            _ => return Err(anyhow!("Invalid header of Pfm")),
         };
 
         let mut dimensions = String::new();
@@ -69,7 +69,7 @@ impl PFM {
             data.push(value);
         }
 
-        Ok(PFM {
+        Ok(Pfm {
             data,
             w,
             h,

@@ -4,7 +4,7 @@
 //! * the scene is lit by one small spherical area light
 //! * the killeroos are "coateddiffuse" (glossy red with roughness 0.025, green with 0.15)
 
-use del_pbrt_cpu::area_light::AreaLight;
+use del_pbrt_cpu::light::AreaLight;
 use del_pbrt_cpu::material::Material;
 use del_pbrt_cpu::shape::ShapeEntity;
 use rand::RngExt;
@@ -16,12 +16,12 @@ struct MyScene {
     i_shape_entity_light: usize,
 }
 
-fn parse_pbrt_file(file_path: &str) -> anyhow::Result<(MyScene, del_pbrt_cpu::parse_pbrt::Camera)> {
+fn parse_pbrt_file(file_path: &str) -> anyhow::Result<(MyScene, del_pbrt_cpu::camera::Camera)> {
     let scene = del_pbrt_pbrt4_parser::Scene::from_file(file_path)?;
-    let camera = del_pbrt_cpu::parse_pbrt::camera(&scene);
-    let materials = del_pbrt_cpu::parse_pbrt::parse_material(&scene);
-    let area_lights = del_pbrt_cpu::parse_pbrt::parse_area_light(&scene);
-    let shape_entities = del_pbrt_cpu::parse_pbrt::parse_shapes(&scene);
+    let camera = del_pbrt_cpu::pbrt_loader::load_camera(&scene);
+    let materials = del_pbrt_cpu::pbrt_loader::load_materials(&scene);
+    let area_lights = del_pbrt_cpu::pbrt_loader::load_area_lights(&scene);
+    let shape_entities = del_pbrt_cpu::pbrt_loader::load_shapes(&scene);
     let lights: Vec<usize> = shape_entities
         .iter()
         .enumerate()
@@ -42,7 +42,7 @@ fn parse_pbrt_file(file_path: &str) -> anyhow::Result<(MyScene, del_pbrt_cpu::pa
     Ok((scene, camera))
 }
 
-impl del_pbrt_cpu::monte_carlo_integrator::Scene for MyScene {
+impl del_pbrt_cpu::integrator::Scene for MyScene {
     /// # Return
     /// position, normal, emission, roughness, i_shape_entity
     fn hit_position_normal_emission_roughness_at_ray_intersection(
@@ -58,8 +58,11 @@ impl del_pbrt_cpu::monte_carlo_integrator::Scene for MyScene {
                 &self.shape_entities,
             )?;
         let hit_pos = vec3::axpy(t, ray_dir, ray_org);
-        let hit_nrm =
-            del_pbrt_cpu::shape::normal_at(&self.shape_entities[i_shape_entity], &hit_pos, i_elem);
+        let hit_nrm = del_pbrt_cpu::shape::shape_entity_normal_at(
+            &self.shape_entities[i_shape_entity],
+            &hit_pos,
+            i_elem,
+        );
         let mut hit_emission = [0f32; 3];
         if let Some(i_area_light) = self.shape_entities[i_shape_entity].area_light_index {
             let al = &self.area_lights[i_area_light];
@@ -181,7 +184,7 @@ fn render(
     num_sample: usize,
     max_depth: usize,
     scene: &MyScene,
-    camera: &del_pbrt_cpu::parse_pbrt::Camera,
+    camera: &del_pbrt_cpu::camera::Camera,
 ) -> Vec<f32> {
     let shoot_ray = |i_pix: usize, pix: &mut [f32]| {
         let pix = arrayref::array_mut_ref![pix, 0, 3];
@@ -196,7 +199,7 @@ fn render(
                     del_pbrt_cpu::sampling::tent(rng.random::<f32>()),
                 ],
             );
-            use del_pbrt_cpu::monte_carlo_integrator as mci;
+            use del_pbrt_cpu::integrator as mci;
             let rad = match integration_type {
                 IntegrationType::PathTracing => {
                     mci::radiance_pt(&ray0_org, &ray0_dir, scene, max_depth, &mut rng)

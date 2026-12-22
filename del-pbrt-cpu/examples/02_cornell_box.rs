@@ -1,4 +1,4 @@
-use del_pbrt_cpu::area_light::AreaLight;
+use del_pbrt_cpu::light::AreaLight;
 use del_pbrt_cpu::shape::ShapeEntity;
 use rand::RngExt;
 
@@ -9,12 +9,12 @@ struct MyScene {
     i_shape_entity_light: usize,
 }
 
-fn parse_pbrt_file(file_path: &str) -> anyhow::Result<(MyScene, del_pbrt_cpu::parse_pbrt::Camera)> {
+fn parse_pbrt_file(file_path: &str) -> anyhow::Result<(MyScene, del_pbrt_cpu::camera::Camera)> {
     let scene = del_pbrt_pbrt4_parser::Scene::from_file(file_path)?;
-    let camera = del_pbrt_cpu::parse_pbrt::camera(&scene);
-    let materials = del_pbrt_cpu::parse_pbrt::parse_material(&scene);
-    let area_lights = del_pbrt_cpu::parse_pbrt::parse_area_light(&scene);
-    let shape_entities = del_pbrt_cpu::parse_pbrt::parse_shapes(&scene);
+    let camera = del_pbrt_cpu::pbrt_loader::load_camera(&scene);
+    let materials = del_pbrt_cpu::pbrt_loader::load_materials(&scene);
+    let area_lights = del_pbrt_cpu::pbrt_loader::load_area_lights(&scene);
+    let shape_entities = del_pbrt_cpu::pbrt_loader::load_shapes(&scene);
     //
     use itertools::Itertools;
     // Get the area light source
@@ -97,7 +97,7 @@ impl MyScene {
     }
 }
 
-impl del_pbrt_cpu::monte_carlo_integrator::Scene for MyScene {
+impl del_pbrt_cpu::integrator::Scene for MyScene {
     /// * Return
     /// position, normal, emission, i_shape_entity
     fn hit_position_normal_emission_roughness_at_ray_intersection(
@@ -115,8 +115,11 @@ impl del_pbrt_cpu::monte_carlo_integrator::Scene for MyScene {
             return None;
         };
         let hit_pos = vec3::axpy(t, &ray_dir, &ray_org);
-        let hit_nrm =
-            del_pbrt_cpu::shape::normal_at(&self.shape_entities[i_shape_entity], &hit_pos, i_elem);
+        let hit_nrm = del_pbrt_cpu::shape::shape_entity_normal_at(
+            &self.shape_entities[i_shape_entity],
+            &hit_pos,
+            i_elem,
+        );
         use del_geo_core::vec3;
         let mut hit_emission = [0f32; 3];
         if let Some(i_area_light) = self.shape_entities[i_shape_entity].area_light_index {
@@ -250,7 +253,7 @@ fn render_and_save_image_and_compute_error(
     max_depth: usize,
     str_type: &str,
     scene: &MyScene,
-    camera: &del_pbrt_cpu::parse_pbrt::Camera,
+    camera: &del_pbrt_cpu::camera::Camera,
     img_gt: &[f32],
 ) -> anyhow::Result<()> {
     let shoot_ray = |i_pix: usize, pix: &mut [f32]| {
@@ -267,17 +270,15 @@ fn render_and_save_image_and_compute_error(
                 ],
             );
             let rad = match integration_type {
-                IntegrationType::PathTracing => del_pbrt_cpu::monte_carlo_integrator::radiance_pt(
+                IntegrationType::PathTracing => del_pbrt_cpu::integrator::radiance_pt(
                     &ray0_org, &ray0_dir, scene, max_depth, &mut rng,
                 ),
-                IntegrationType::Mis => del_pbrt_cpu::monte_carlo_integrator::radiance_mis(
+                IntegrationType::Mis => del_pbrt_cpu::integrator::radiance_mis(
                     &ray0_org, &ray0_dir, scene, max_depth, &mut rng, false,
                 ),
-                IntegrationType::NextEventEstimation => {
-                    del_pbrt_cpu::monte_carlo_integrator::radiance_nee(
-                        &ray0_org, &ray0_dir, scene, max_depth, &mut rng, false,
-                    )
-                }
+                IntegrationType::NextEventEstimation => del_pbrt_cpu::integrator::radiance_nee(
+                    &ray0_org, &ray0_dir, scene, max_depth, &mut rng, false,
+                ),
             };
             l_o = del_geo_core::vec3::add(&l_o, &rad);
         }
@@ -375,7 +376,7 @@ fn main() -> anyhow::Result<()> {
                 scene.materials.len()
             );
             let reflectance = match &scene.materials[i_material] {
-                del_pbrt_cpu::material::Material::Diff(mat) => mat.reflectance,
+                del_pbrt_cpu::material::Material::Diffuse(mat) => mat.reflectance,
                 _ => {
                     todo!()
                 }

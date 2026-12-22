@@ -262,13 +262,17 @@ pub fn intersection_ray_against_shape_entities(
     }
 }
 
-pub fn normal_at(se: &ShapeEntity, hit_pos_world: &[f32; 3], i_elem: usize) -> [f32; 3] {
+pub fn shape_entity_normal_at(
+    se: &ShapeEntity,
+    hit_pos_world: &[f32; 3],
+    i_elem: usize,
+) -> [f32; 3] {
     use del_geo_core::mat4_col_major;
     let hit_pos_objlcl =
         mat4_col_major::transform_homogeneous(&se.transform_world2objlcl, hit_pos_world)
             .unwrap()
             .0;
-    use crate::shape::ShapeType;
+    use ShapeType;
     let hit_nrm_objlcl = match &se.shape {
         ShapeType::TriangleMesh {
             tri2vtx, vtx2xyz, ..
@@ -290,7 +294,7 @@ pub fn write_wavefront_obj_file_from_camera_view(
     let mut vtx2xyz_out: Vec<[f32; 3]> = vec![];
     for shape_entity in shape_entities.iter() {
         let (tri2vtx, vtx2xyz_camlcl) = {
-            use crate::shape::ShapeType;
+            use ShapeType;
             let (tri2vtx, vtx2xyz_objlcl) = match &shape_entity.shape {
                 ShapeType::TriangleMesh {
                     tri2vtx, vtx2xyz, ..
@@ -341,17 +345,15 @@ pub fn triangle_mesh_normal_at(
 }
 
 pub fn is_visible(
-    shape_entities: &[crate::shape::ShapeEntity],
+    shape_entities: &[ShapeEntity],
     hit_pos: &[f32; 3],
     light_pos: &[f32; 3],
     ise: usize,
 ) -> bool {
     let vec_hit2light = del_geo_core::vec3::sub(light_pos, hit_pos);
-    if let Some((t, i_shape_entity, _i_tri)) = crate::shape::intersection_ray_against_shape_entities(
-        hit_pos,
-        &vec_hit2light,
-        shape_entities,
-    ) {
+    if let Some((t, i_shape_entity, _i_tri)) =
+        intersection_ray_against_shape_entities(hit_pos, &vec_hit2light, shape_entities)
+    {
         if i_shape_entity != ise {
             return false;
         }
