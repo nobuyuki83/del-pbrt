@@ -59,47 +59,13 @@ pub fn load_trimesh3(
             ))
         }
         del_pbrt_pbrt4_parser::types::Shape::PlyMesh { filename } => {
-            let filename = filename.strip_suffix("\"").unwrap().to_string();
-            let filename = filename.strip_prefix("\"").unwrap().to_string();
-            let path = std::path::Path::new(path_file);
-            let path = path.parent().unwrap();
-            let path = path.to_str().unwrap().to_string() + "/" + &filename;
-            let mut f = std::fs::File::open(path).unwrap();
-            let p = ply_rs::parser::Parser::<ply_rs::ply::DefaultElement>::new();
-            let ply = p.read_ply(&mut f).unwrap();
-            let mut vtx2xyz: Vec<f32> = vec![];
-            let mut tri2vtx: Vec<usize> = vec![];
-            for (str, vals) in ply.payload {
-                if str == "vertex" {
-                    vtx2xyz.resize(vals.len() * 3, 0f32);
-                    for (i_vtx, val) in vals.iter().enumerate() {
-                        vtx2xyz[i_vtx * 3] = val.get_float(&"x".to_string()).unwrap();
-                        vtx2xyz[i_vtx * 3 + 1] = val.get_float(&"y".to_string()).unwrap();
-                        vtx2xyz[i_vtx * 3 + 2] = val.get_float(&"z".to_string()).unwrap();
-                        /*
-                        let nx = val.get_float(&"nx".to_string()).unwrap();
-                        let ny = val.get_float(&"ny".to_string()).unwrap();
-                        let nz = val.get_float(&"nz".to_string()).unwrap();
-                        let u = val.get_float(&"u".to_string()).unwrap();
-                        let v = val.get_float(&"v".to_string()).unwrap();
-                         */
-                    }
-                } else if str == "face" {
-                    tri2vtx.resize(vals.len() * 3, 0usize);
-                    for (i_vtx, val) in vals.iter().enumerate() {
-                        let a = val.get_list_int(&"vertex_indices".to_string()).unwrap();
-                        tri2vtx[i_vtx * 3] = a[0] as usize;
-                        tri2vtx[i_vtx * 3 + 1] = a[1] as usize;
-                        tri2vtx[i_vtx * 3 + 2] = a[2] as usize;
-                    }
-                }
-            }
+            let (tri2vtx, vtx2xyz, _vtx2nrm) = read_ply(&resolve_path(path_file, filename));
             //  TODO: parse normals and uvs for .ply
             Some((
                 shape_entity.material_index.unwrap(),
                 shape_entity.area_light_index,
-                tri2vtx,
-                vtx2xyz,
+                tri2vtx.as_flattened().to_vec(),
+                vtx2xyz.as_flattened().to_vec(),
                 vec![],
                 vec![],
             ))
@@ -108,6 +74,163 @@ pub fn load_trimesh3(
             panic!();
         }
     }
+}
+
+/// path of a file referenced in the scene file `path_file` (`filename` may be quoted)
+fn resolve_path(path_file: &str, filename: &str) -> std::path::PathBuf {
+    let filename = filename.trim_matches('"');
+    std::path::Path::new(path_file)
+        .parent()
+        .unwrap()
+        .join(filename)
+}
+
+/// read a .ply mesh. Polygons are split into triangles as a fan.
+/// # Return
+/// `(tri2vtx, vtx2xyz, vtx2nrm)`. `vtx2nrm` is empty if the file does not have normals.
+#[allow(clippy::type_complexity)]
+fn read_ply(path: &std::path::Path) -> (Vec<[usize; 3]>, Vec<[f32; 3]>, Vec<[f32; 3]>) {
+    let mut f = std::fs::File::open(path)
+        .unwrap_or_else(|e| panic!("cannot open {}: {}", path.display(), e));
+    let p = ply_rs::parser::Parser::<ply_rs::ply::DefaultElement>::new();
+    let ply = p.read_ply(&mut f).unwrap();
+    let mut vtx2xyz: Vec<[f32; 3]> = vec![];
+    let mut vtx2nrm: Vec<[f32; 3]> = vec![];
+    let mut tri2vtx: Vec<[usize; 3]> = vec![];
+    let get = |val: &ply_rs::ply::DefaultElement, key: &str| val.get_float(&key.to_string());
+    for (str, vals) in ply.payload {
+        if str == "vertex" {
+            for val in vals.iter() {
+                vtx2xyz.push([
+                    get(val, "x").unwrap(),
+                    get(val, "y").unwrap(),
+                    get(val, "z").unwrap(),
+                ]);
+                if let (Some(nx), Some(ny), Some(nz)) =
+                    (get(val, "nx"), get(val, "ny"), get(val, "nz"))
+                {
+                    vtx2nrm.push([nx, ny, nz]);
+                }
+            }
+        } else if str == "face" {
+            for val in vals.iter() {
+                let a = val.get_list_int(&"vertex_indices".to_string()).unwrap();
+                for i in 1..a.len() - 1 {
+                    tri2vtx.push([a[0] as usize, a[i] as usize, a[i + 1] as usize]);
+                }
+            }
+        }
+    }
+    if vtx2nrm.len() != vtx2xyz.len() {
+        vtx2nrm.clear();
+    }
+    (tri2vtx, vtx2xyz, vtx2nrm)
+}
+
+/// triangulate pbrt's "disk" (in the plane `z = height`, facing `+z`) as a fan of `num_division` triangles
+#[allow(clippy::type_complexity)]
+fn disk_to_trimesh(
+    height: f32,
+    radius: f32,
+    innerradius: f32,
+    phimax: f32,
+    num_division: usize,
+) -> (Vec<[usize; 3]>, Vec<[f32; 3]>) {
+    assert_eq!(innerradius, 0., "annulus is not supported");
+    assert_eq!(phimax, 360., "partial disk is not supported");
+    let mut vtx2xyz = vec![[0., 0., height]];
+    for i in 0..num_division {
+        let phi = 2. * std::f32::consts::PI * i as f32 / num_division as f32;
+        vtx2xyz.push([radius * phi.cos(), radius * phi.sin(), height]);
+    }
+    let tri2vtx = (0..num_division)
+        .map(|i| [0, i + 1, (i + 1) % num_division + 1])
+        .collect();
+    (tri2vtx, vtx2xyz)
+}
+
+/// convert a shape of the pbrt scene into a geometry in its object coordinates
+/// * `path_file` - the path of the scene file (used to find .ply files)
+pub fn load_geometry(
+    shape_entity: &del_pbrt_pbrt4_parser::ShapeEntity,
+    path_file: &str,
+) -> crate::accel::Geometry {
+    use crate::accel::Geometry;
+    use del_pbrt_pbrt4_parser::types::Shape;
+    use slice_of_array::SliceNestExt;
+    let is_light = shape_entity.area_light_index.is_some();
+    let indices_to_tri2vtx = |indices: &[i32]| -> Vec<[usize; 3]> {
+        indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|v| v.map(|i| i as usize))
+            .collect()
+    };
+    match &shape_entity.params {
+        Shape::TriangleMesh {
+            indices,
+            positions,
+            normals,
+            ..
+        } => Geometry::new_triangle_mesh(
+            indices_to_tri2vtx(indices),
+            positions.nest().to_vec(),
+            normals.nest().to_vec(),
+            is_light,
+        ),
+        Shape::PlyMesh { filename } => {
+            let (tri2vtx, vtx2xyz, vtx2nrm) = read_ply(&resolve_path(path_file, filename));
+            Geometry::new_triangle_mesh(tri2vtx, vtx2xyz, vtx2nrm, is_light)
+        }
+        Shape::LoopSubdiv {
+            levels,
+            indices,
+            positions,
+            ..
+        } => {
+            let (tri2vtx, vtx2xyz) = del_msh_cpu::trimesh3_subdiv_loop::subdivide(
+                &indices_to_tri2vtx(indices),
+                positions.nest(),
+                (*levels).max(0) as usize,
+            );
+            Geometry::new_triangle_mesh(tri2vtx, vtx2xyz, vec![], is_light)
+        }
+        Shape::Disk {
+            height,
+            radius,
+            innerradius,
+            phimax,
+            ..
+        } => {
+            let (tri2vtx, vtx2xyz) = disk_to_trimesh(*height, *radius, *innerradius, *phimax, 64);
+            Geometry::new_triangle_mesh(tri2vtx, vtx2xyz, vec![], is_light)
+        }
+        Shape::Sphere { radius, .. } => Geometry::Sphere { radius: *radius },
+        _ => {
+            dbg!(&shape_entity.params);
+            panic!("Parse unsupported shape")
+        }
+    }
+}
+
+/// load the shapes of the scene as a two-level BVH.
+/// Each pbrt shape becomes one geometry and one instance of it (object instancing is not supported yet).
+pub fn load_accel(scene: &del_pbrt_pbrt4_parser::Scene, path_file: &str) -> crate::accel::Accel {
+    let mut geometries = vec![];
+    let mut instances = vec![];
+    for shape_entity in scene.shapes.iter() {
+        let i_geometry = geometries.len();
+        geometries.push(load_geometry(shape_entity, path_file));
+        instances.push(crate::accel::Instance::new(
+            &geometries,
+            i_geometry,
+            shape_entity.transform.to_cols_array(),
+            shape_entity.material_index,
+            shape_entity.area_light_index,
+        ));
+    }
+    crate::accel::Accel::new(geometries, instances)
 }
 
 pub fn load_area_light_spectrum(
@@ -199,19 +322,85 @@ fn get_texture_index_from_material_param(
     None
 }
 
-pub fn load_materials(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<crate::material::Material> {
+/// average color (linear RGB) of an "imagemap" texture, used in place of the texture
+/// until the texture mapping is implemented. `None` if the texture is not an "imagemap".
+fn imagemap_average_rgb(
+    tex: &del_pbrt_pbrt4_parser::types::Texture,
+    path_file: &str,
+) -> Option<[f32; 3]> {
+    if tex.class != "imagemap" {
+        return None;
+    }
+    let filename = &tex.params.get("filename")?.2;
+    let path = resolve_path(path_file, filename);
+    let img = image::open(&path)
+        .unwrap_or_else(|e| panic!("cannot open {}: {}", path.display(), e))
+        .to_rgb8();
+    // 8-bit images are sRGB encoded (pbrt's default "encoding")
+    let srgb_to_linear = |c: u8| {
+        let c = c as f32 / 255.;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let mut sum = [0f64; 3];
+    for p in img.pixels() {
+        for i in 0..3 {
+            sum[i] += srgb_to_linear(p[i]) as f64;
+        }
+    }
+    let n = (img.width() * img.height()) as f64;
+    Some(sum.map(|v| (v / n) as f32))
+}
+
+/// the color given to the parameter `key`: an RGB value, or the average color of an "imagemap" texture
+fn get_rgb_or_imagemap_average(
+    key: &str,
+    params: &std::collections::HashMap<
+        String,
+        (del_pbrt_pbrt4_parser::param::ParamType, String, String),
+    >,
+    scene: &del_pbrt_pbrt4_parser::Scene,
+    path_file: &str,
+) -> Option<[f32; 3]> {
+    let i_tex = get_texture_index_from_material_param(key, params, &scene.textures);
+    match i_tex {
+        Some(i_tex) => imagemap_average_rgb(&scene.textures[i_tex], path_file),
+        None => get_f32_array3_from_params(key, params),
+    }
+}
+
+/// * `path_file` - the path of the scene file (used to find texture images)
+///
+/// "imagemap" textures are replaced by their average colors.
+/// Unsupported materials are replaced by a gray diffuse material with a warning.
+pub fn load_materials(
+    scene: &del_pbrt_pbrt4_parser::Scene,
+    path_file: &str,
+) -> Vec<crate::material::Material> {
     let mut materials = Vec::<crate::material::Material>::with_capacity(scene.materials.len());
     for mat in scene.materials.iter() {
         match mat.attributes.as_str() {
             "diffuse" => {
-                let diff = crate::material::Diffuse {
-                    reflectance: mat.reflectance.get_rgb(),
-                    reflectance_texture: get_texture_index_from_material_param(
-                        "reflectance",
-                        &mat.params,
-                        &scene.textures,
-                    )
-                    .unwrap_or(usize::MAX),
+                let reflectance_texture = get_texture_index_from_material_param(
+                    "reflectance",
+                    &mat.params,
+                    &scene.textures,
+                );
+                let average = reflectance_texture
+                    .and_then(|i_tex| imagemap_average_rgb(&scene.textures[i_tex], path_file));
+                let diff = match average {
+                    // the imagemap is replaced by its average color
+                    Some(reflectance) => crate::material::Diffuse {
+                        reflectance,
+                        reflectance_texture: usize::MAX,
+                    },
+                    None => crate::material::Diffuse {
+                        reflectance: mat.reflectance.get_rgb(),
+                        reflectance_texture: reflectance_texture.unwrap_or(usize::MAX),
+                    },
                 };
                 materials.push(crate::material::Material::Diffuse(diff));
             }
@@ -238,8 +427,9 @@ pub fn load_materials(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<crate::materi
                     get_f32_from_params("uroughness", &mat.params).unwrap_or(roughness);
                 let vroughness =
                     get_f32_from_params("vroughness", &mat.params).unwrap_or(roughness);
-                let reflectance = get_f32_array3_from_params("reflectance", &mat.params)
-                    .unwrap_or([1.0, 1.0, 1.0]);
+                let reflectance =
+                    get_rgb_or_imagemap_average("reflectance", &mat.params, scene, path_file)
+                        .unwrap_or([1.0, 1.0, 1.0]);
                 let remaproughness =
                     get_bool_from_params("remaproughness", &mat.params).unwrap_or(true);
 
@@ -255,8 +445,16 @@ pub fn load_materials(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<crate::materi
             }
             "" => materials.push(crate::material::Material::None),
             _ => {
-                dbg!(&mat.attributes);
-                panic!("Material parser not support");
+                eprintln!(
+                    "warning: material \"{}\" is not supported. It is replaced by a gray diffuse material",
+                    mat.attributes
+                );
+                materials.push(crate::material::Material::Diffuse(
+                    crate::material::Diffuse {
+                        reflectance: [0.5, 0.5, 0.5],
+                        reflectance_texture: usize::MAX,
+                    },
+                ));
             }
         }
     }

@@ -254,7 +254,7 @@ fn parse_pbrt_file(file_path: &str) -> anyhow::Result<(MyScene, del_pbrt_cpu::ca
         ((pfm.w, pfm.h), pfm.data)
     };
     let camera = del_pbrt_cpu::pbrt_loader::load_camera(&scene);
-    let materials = del_pbrt_cpu::pbrt_loader::load_materials(&scene);
+    let materials = del_pbrt_cpu::pbrt_loader::load_materials(&scene, file_path);
     let shape_entities = del_pbrt_cpu::pbrt_loader::load_shapes(&scene);
     assert_eq!(shape_entities.len(), 1);
     //

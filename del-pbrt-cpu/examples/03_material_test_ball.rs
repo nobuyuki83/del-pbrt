@@ -179,7 +179,10 @@ fn main() -> anyhow::Result<()> {
 
     {
         // computing reflectance image
-        let materials = del_pbrt_cpu::pbrt_loader::load_materials(&scene);
+        let materials = del_pbrt_cpu::pbrt_loader::load_materials(
+            &scene,
+            "asset/material-testball/scene-v4.pbrt",
+        );
         let textures = del_pbrt_cpu::pbrt_loader::load_textures(&scene);
         let shoot_ray = |i_pix: usize, pix: &mut [f32]| {
             let pix = arrayref::array_mut_ref![pix, 0, 3];

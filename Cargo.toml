@@ -17,7 +17,7 @@ license = "MIT"
 rand = "0.10.1"
 rand_chacha = "0.10.0"
 num-traits = "0.2.19"
-image = { version = "0.25.5", features = ["png", "exr"], default-features = false }
+image = { version = "0.25.5", features = ["png", "exr", "tga"], default-features = false }
 itertools = "0.14.0"
 anyhow = "1.0.93"
 ply-rs = "0.1.3"

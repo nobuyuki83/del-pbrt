@@ -1,3 +1,4 @@
+pub mod accel;
 pub mod camera;
 pub mod image_io;
 pub mod integrator;
