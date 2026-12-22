@@ -329,8 +329,10 @@ pub fn parse_shapes(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<ShapeEntity> {
             } => {
                 use slice_of_array::SliceNestExt;
                 let tri2vtx: Vec<[usize; 3]> = indices
-                    .chunks_exact(3)
-                    .map(|v| [v[0] as usize, v[1] as usize, v[2] as usize])
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|v| v.map(|i| i as usize))
                     .collect();
                 let vtx2xyz: Vec<[f32; 3]> = positions.nest().to_vec();
                 crate::shape::ShapeType::new_triangle_mesh(
@@ -348,8 +350,10 @@ pub fn parse_shapes(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<ShapeEntity> {
             } => {
                 use slice_of_array::SliceNestExt;
                 let tri2vtx: Vec<[usize; 3]> = indices
-                    .chunks_exact(3)
-                    .map(|v| [v[0] as usize, v[1] as usize, v[2] as usize])
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|v| v.map(|i| i as usize))
                     .collect();
                 let (tri2vtx, vtx2xyz) = del_msh_cpu::trimesh3_subdiv_loop::subdivide(
                     &tri2vtx,

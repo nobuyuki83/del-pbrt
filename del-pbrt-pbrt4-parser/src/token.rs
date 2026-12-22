@@ -87,11 +87,7 @@ impl<'a> Token<'a> {
         }
 
         // No spaces unless its a quotes string
-        if !starts_with_quote && self.str.contains(' ') {
-            return false;
-        }
-
-        true
+        starts_with_quote || !self.str.contains(' ')
     }
 }
 

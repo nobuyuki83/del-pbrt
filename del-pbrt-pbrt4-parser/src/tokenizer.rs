@@ -14,12 +14,8 @@ impl<'a> Tokenizer<'a> {
     fn rewind_until(&mut self, chars: &[char]) -> usize {
         let mut offset = 0;
 
-        loop {
-            // Peek next char
-            let Some(ch) = self.peek_char() else {
-                break;
-            };
-
+        // Peek next char
+        while let Some(ch) = self.peek_char() {
             if chars.contains(&ch) {
                 break;
             }

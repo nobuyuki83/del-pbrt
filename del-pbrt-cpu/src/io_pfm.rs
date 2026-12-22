@@ -60,8 +60,7 @@ impl PFM {
 
         // convert bytes to f32 values
         let mut data = Vec::with_capacity(data_size);
-        for chunk in buffer.chunks_exact(4) {
-            let bytes = chunk[..4].try_into().unwrap();
+        for &bytes in buffer.as_chunks::<4>().0 {
             let value = if little_endian {
                 f32::from_le_bytes(bytes)
             } else {
