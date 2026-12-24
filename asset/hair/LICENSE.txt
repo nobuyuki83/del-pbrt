@@ -1,0 +1,13 @@
+This scene is `hair/hair-eumel-0.3.pbrt` of the pbrt-v4 scenes, downloaded from
+https://github.com/mmp/pbrt-v4-scenes/tree/master/hair
+
+Hair geometry (geometry/straight-hair.pbrt.gz) courtesy of Cem Yuksel:
+www.cemyuksel.com/research/hairmodels
+
+  You may freely download and use the hair model files for your personal or research projects.
+  If you include any material (images, videos, data, etc.) produced using these files in any
+  public document, you are expected to indicate where these models are obtained by placing
+  a link to the web page above.
+
+Environment map (textures/sunflowers_equiarea_blurred.exr) by Sergej Majboroda via Poly Haven (CC0):
+https://polyhaven.com/a/sunflowers
