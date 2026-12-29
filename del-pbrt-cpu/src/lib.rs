@@ -4,6 +4,7 @@ pub mod image_io;
 pub mod integrator;
 pub mod light;
 pub mod material;
+pub mod medium;
 pub mod pbrt_loader;
 pub mod sampling;
 pub mod shape;

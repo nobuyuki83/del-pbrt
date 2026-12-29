@@ -47,10 +47,27 @@ struct State<'a> {
     texture_params: ParamList<'a>,
 }
 
+/// Get the index of a medium in [Scene::mediums] from its name.
+/// A vacuum (i.e., unspecified or empty name) is represented by `None`.
+fn find_medium(
+    named_mediums: &HashMap<String, usize>,
+    name: Option<&str>,
+) -> Result<Option<usize>> {
+    match name {
+        None | Some("") => Ok(None),
+        Some(name) => match named_mediums.get(name) {
+            Some(&index) => Ok(Some(index)),
+            None => Err(Error::NotFound),
+        },
+    }
+}
+
 #[derive(Debug)]
 pub struct CameraEntity {
     pub params: Camera,
     pub transform: Mat4,
+    /// Medium around the camera (index in [Scene::mediums]), `None` for vacuum.
+    pub medium_index: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -62,12 +79,19 @@ pub struct ShapeEntity {
     pub reverse_orientation: bool,
     pub material_index: Option<usize>,
     pub area_light_index: Option<usize>,
+    /// Medium inside the shape (index in [Scene::mediums]), `None` for vacuum.
+    /// The inside is the opposite side of the surface normal.
+    pub inside_medium_index: Option<usize>,
+    /// Medium outside the shape (index in [Scene::mediums]), `None` for vacuum.
+    pub outside_medium_index: Option<usize>,
 }
 
 #[derive(Debug)]
 pub struct LightEntity {
     pub params: Light,
     pub transform: Mat4,
+    /// Medium around the light (index in [Scene::mediums]), `None` for vacuum.
+    pub medium_index: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -235,6 +259,11 @@ impl Scene {
                         params: camera,
                         // transform: world_from_camera,
                         transform: camera_from_world,
+                        // The camera is in the current exterior medium.
+                        medium_index: find_medium(
+                            &named_mediums,
+                            current_state.current_outside_medium,
+                        )?,
                     };
 
                     scene.camera = Some(entity);
@@ -395,12 +424,14 @@ impl Scene {
                     // The user is responsible for specifying media in a way such that rays reaching lights are in the same medium
                     // as rays leaving those lights.
 
-                    // TODO: Handle current_outside_medium
-
                     let light = Light::new(ty, params)?;
                     let light_entity = LightEntity {
                         params: light,
                         transform: current_state.transform_matrix,
+                        medium_index: find_medium(
+                            &named_mediums,
+                            current_state.current_outside_medium,
+                        )?,
                     };
                     scene.lights.push(light_entity);
                 }
@@ -428,14 +459,20 @@ impl Scene {
 
                     // When a shape is created, the current interior medium is assumed to be the medium inside the shape,
                     // and the current exterior medium is assumed to be the medium outside the shape.
-                    // TODO: handle mediums
-
                     let entity = ShapeEntity {
                         params: shape,
                         transform: current_state.transform_matrix,
                         reverse_orientation: current_state.reverse_orientation,
                         material_index: current_state.material_index,
                         area_light_index: current_state.area_light_index,
+                        inside_medium_index: find_medium(
+                            &named_mediums,
+                            current_state.current_inside_medium,
+                        )?,
+                        outside_medium_index: find_medium(
+                            &named_mediums,
+                            current_state.current_outside_medium,
+                        )?,
                     };
 
                     scene.shapes.push(entity);
@@ -504,9 +541,11 @@ impl Scene {
                     scene.instances.push(instance);
                 }
                 // MakeNamedMedium associates a user-specified name with medium scattering characteristics.
-                Element::MakeNamedMedium { name, mut params } => {
-                    params.extend(&current_state.medium_params);
-                    let medium = Medium::new(params)?;
+                Element::MakeNamedMedium { name, params } => {
+                    // The parameters given directly take precedence over the ones of `Attribute`.
+                    let mut medium_params = current_state.medium_params.clone();
+                    medium_params.extend(&params);
+                    let medium = Medium::new(medium_params)?;
 
                     let index = scene.mediums.len();
                     scene.mediums.push(medium);
@@ -615,6 +654,128 @@ Shape "sphere"
         // rotating x-axis by 90 degrees around z-axis gives y-axis
         let x = scene.shapes[0].transform.transform_vector3(Vec3::X);
         assert!((x - Vec3::Y).length() < 1.0e-6, "{x:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn test_homogeneous_medium() -> Result<()> {
+        let data = r#"
+MakeNamedMedium "fog" "string type" "homogeneous"
+    "rgb sigma_a" [ 0.1 0.2 0.3 ] "rgb sigma_s" [ 1 2 3 ]
+    "float scale" [ 0.5 ] "float g" 0.8
+MediumInterface "" "fog"
+Camera "perspective"
+WorldBegin
+LightSource "infinite"
+AttributeBegin
+    Attribute "medium" "float g" 0.3 "float scale" 2
+    MakeNamedMedium "glow" "string type" [ "homogeneous" ] "float g" -0.5 "rgb Le" [ 1 1 1 ]
+    MediumInterface "glow" "fog"
+    Shape "sphere"
+    MediumInterface "glow"
+    Shape "sphere"
+AttributeEnd
+Shape "sphere"
+MediumInterface "" ""
+Shape "sphere"
+        "#;
+        let scene = Scene::load(data, None)?;
+        assert_eq!(scene.mediums.len(), 2);
+        let Medium::Homogeneous {
+            sigma_a,
+            sigma_s,
+            scale,
+            g,
+            le,
+            ..
+        } = &scene.mediums[0]
+        else {
+            panic!("not a homogeneous medium");
+        };
+        assert_eq!((*sigma_a, *sigma_s), ([0.1, 0.2, 0.3], [1.0, 2.0, 3.0]));
+        assert_eq!((*scale, *g), (0.5, 0.8));
+        assert!(le.is_none());
+        // default values, and `Attribute` overridden by the parameter given directly
+        let Medium::Homogeneous {
+            sigma_a,
+            sigma_s,
+            scale,
+            g,
+            le,
+            le_scale,
+        } = &scene.mediums[1]
+        else {
+            panic!("not a homogeneous medium");
+        };
+        assert_eq!((*sigma_a, *sigma_s), ([1.0; 3], [1.0; 3]));
+        assert_eq!((*scale, *g, *le_scale), (2.0, -0.5, 1.0));
+        assert!(le.is_some());
+
+        assert_eq!(scene.camera.unwrap().medium_index, Some(0));
+        assert_eq!(scene.lights[0].medium_index, Some(0));
+        let interfaces: Vec<_> = scene
+            .shapes
+            .iter()
+            .map(|s| (s.inside_medium_index, s.outside_medium_index))
+            .collect();
+        assert_eq!(
+            interfaces,
+            [
+                (Some(1), Some(0)),
+                (Some(1), Some(1)),
+                (None, Some(0)),
+                (None, None)
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_medium_errors() {
+        let load = |data: &str| Scene::load(&format!("WorldBegin\n{data}"), None);
+        // not defined
+        let res = load(r#"MediumInterface "foo" "" Shape "sphere""#);
+        assert!(matches!(res, Err(Error::NotFound)));
+        // not supported yet
+        let res =
+            load(r#"MakeNamedMedium "a" "string type" "homogeneous" "string preset" "Ketchup""#);
+        assert!(matches!(res, Err(Error::UnsupportedMediumPreset)));
+        let res = load(
+            r#"MakeNamedMedium "a" "string type" "homogeneous" "spectrum sigma_a" [ 200 1 900 1 ]"#,
+        );
+        assert!(matches!(res, Err(Error::InvalidParamType)));
+        let scene = load(r#"MakeNamedMedium "a" "string type" "cloud""#).unwrap();
+        assert!(matches!(&scene.mediums[0], Medium::Unsupported { ty } if ty == "cloud"));
+    }
+
+    #[test]
+    fn test_staircase2_medium() -> Result<()> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../asset/staircase2/scene-v4.pbrt"
+        );
+        let scene = Scene::from_file(path)?;
+        let Medium::Homogeneous {
+            sigma_a, sigma_s, ..
+        } = &scene.mediums[0]
+        else {
+            panic!("not a homogeneous medium");
+        };
+        assert_eq!((*sigma_a, *sigma_s), ([0.5, 0.2, 0.4], [0.0; 3]));
+        // only the green glass has the medium
+        let shapes: Vec<_> = scene
+            .shapes
+            .iter()
+            .filter(|s| s.inside_medium_index.is_some())
+            .collect();
+        assert_eq!(shapes.len(), 1);
+        assert!(
+            matches!(&shapes[0].params, Shape::PlyMesh { filename } if filename.contains("Mesh014"))
+        );
+        assert!(scene
+            .shapes
+            .iter()
+            .all(|s| s.outside_medium_index.is_none()));
         Ok(())
     }
 
