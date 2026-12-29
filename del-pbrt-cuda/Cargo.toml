@@ -1,0 +1,19 @@
+[package]
+name = "del-pbrt-cuda"
+description = "CUDA path tracer"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+del-pbrt-cpu = { path = "../del-pbrt-cpu" }
+del-geo-core.workspace = true
+del-cudarc.workspace = true
+
+[build-dependencies]
+del-geo-cpp-headers.workspace = true
+
+[dev-dependencies]
+del-pbrt-pbrt4-parser.workspace = true
+del-canvas.workspace = true
+anyhow.workspace = true
+image.workspace = true

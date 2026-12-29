@@ -1,6 +1,12 @@
 //! Scene loader
 
-use std::{collections::HashMap, env, fs, path::Path, slice, str};
+use std::{
+    collections::HashMap,
+    env, fs,
+    io::{self, Read},
+    path::Path,
+    slice, str,
+};
 
 use glam::{Mat4, Vec3};
 
@@ -300,15 +306,16 @@ impl Scene {
                         full_path.as_path()
                     };
 
-                    let data = fs::read_to_string(path)?;
-
                     // Included files may be compressed using gzip.
                     // If a scene file name has a ".gz" suffix, then pbrt will automatically decompress it as it is read from disk.
-                    if let Some(ext) = path.extension().and_then(|ext| ext.to_str()) {
-                        if ext.ends_with(".gz") {
-                            todo!("Gzip compression");
-                        }
-                    }
+                    let data = if path.extension().is_some_and(|ext| ext == "gz") {
+                        let file = io::BufReader::new(fs::File::open(path)?);
+                        let mut data = String::new();
+                        flate2::bufread::MultiGzDecoder::new(file).read_to_string(&mut data)?;
+                        data
+                    } else {
+                        fs::read_to_string(path)?
+                    };
 
                     // In Rust, String is heap allocated type, so it's safe to keep a pointer to
                     // the raw data and move the String object (like push it to the vector).
@@ -553,6 +560,47 @@ Include "1.pbrt" # Include shap directly
 
         debug_assert_eq!(scene.shapes.len(), 2);
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_include_gzip_curve() -> Result<()> {
+        use std::io::Write;
+        let temp_dir = TempDir::new("pbrt-gzip-")?;
+        let temp_path = temp_dir.path();
+        let file = fs::File::create(temp_path.join("hair.pbrt.gz"))?;
+        let mut encoder = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+        encoder.write_all(
+            br#"Shape "curve" "string type" [ "cylinder" ]
+"point3 P" [ 0 0 0 1 0 0 2 0 0 3 0 0 ] "float width0" [ 0.5 ] "float width1" [ 0.25 ]
+Shape "curve" "point3 P" [ 0 0 0 1 0 0 2 0 0 3 0 0 ] "float width" 0.1"#,
+        )?;
+        encoder.finish()?;
+        let scene = Scene::load("WorldBegin\nInclude \"hair.pbrt.gz\"", Some(temp_path))?;
+        assert_eq!(scene.shapes.len(), 2);
+        let Shape::Curve {
+            ty,
+            basis,
+            degree,
+            positions,
+            width0,
+            width1,
+            ..
+        } = &scene.shapes[0].params
+        else {
+            panic!("not a curve");
+        };
+        assert_eq!((ty.as_str(), basis.as_str()), ("cylinder", "bezier"));
+        assert_eq!((*degree, positions.len()), (3, 12));
+        assert_eq!((*width0, *width1), (0.5, 0.25));
+        let Shape::Curve {
+            ty, width0, width1, ..
+        } = &scene.shapes[1].params
+        else {
+            panic!("not a curve");
+        };
+        assert_eq!(ty, "flat");
+        assert_eq!((*width0, *width1), (0.1, 0.1));
         Ok(())
     }
 

@@ -708,6 +708,24 @@ pub enum Shape {
         /// Positions of the control mesh vertices.
         positions: Vec<f32>,
     },
+    /// Curve (e.g., hair and fur) swept along a spline.
+    Curve {
+        alpha: f32,
+        /// "flat", "cylinder" or "ribbon".
+        ty: String,
+        /// "bezier" or "bspline".
+        basis: String,
+        /// Degree of the spline, 2 or 3.
+        degree: i32,
+        /// Control points of the spline.
+        positions: Vec<f32>,
+        /// Normals at the segment end points, only for "ribbon".
+        normals: Vec<f32>,
+        /// Width at the start of the curve.
+        width0: f32,
+        /// Width at the end of the curve.
+        width1: f32,
+    },
 }
 
 impl Shape {
@@ -785,6 +803,24 @@ impl Shape {
                     levels: params.integer("levels", 3)?,
                     indices,
                     positions: params.floats("P")?.unwrap_or_default(),
+                }
+            }
+            "curve" => {
+                let string = |name: &str, default: &str| {
+                    let value = params.string(name).unwrap_or(default);
+                    value.trim_matches('"').to_string()
+                };
+                // "width" gives the default of both "width0" and "width1"
+                let width = params.float("width", 1.0)?;
+                Shape::Curve {
+                    alpha,
+                    ty: string("type", "flat"),
+                    basis: string("basis", "bezier"),
+                    degree: params.integer("degree", 3)?,
+                    positions: params.floats("P")?.ok_or(Error::MissingRequiredParameter)?,
+                    normals: params.floats("N")?.unwrap_or_default(),
+                    width0: params.float("width0", width)?,
+                    width1: params.float("width1", width)?,
                 }
             }
             _ => return Err(Error::InvalidObjectType),

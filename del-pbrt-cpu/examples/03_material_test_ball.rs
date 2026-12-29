@@ -1,4 +1,4 @@
-use del_msh_cpu::search_bvh3::TriMesh3WithBvhRef;
+use del_msh_cpu::trimesh3_intersection_ray::TriMesh3WithBvhRef;
 use del_pbrt_cpu::texture::Texture;
 
 struct Shape {
@@ -28,7 +28,7 @@ fn intersect_bvh(
             .0;
         let ray_dir = del_geo_core::mat4_col_major::transform_direction(&ti, ray_dir);
 
-        let Some((t, i_tri, _bc)) = del_msh_cpu::search_bvh3::first_intersection_ray(
+        let Some((t, point)) = del_msh_cpu::trimesh3_intersection_ray::first_intersection_ray(
             &ray_org,
             &ray_dir,
             &TriMesh3WithBvhRef {
@@ -44,7 +44,7 @@ fn intersect_bvh(
         };
         if t < t_min {
             shape_i = s_i;
-            tri_i = i_tri;
+            tri_i = point.i_tri;
             t_min = t;
         }
     }

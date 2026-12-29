@@ -12,8 +12,10 @@ pub fn sample_brdf<RNG>(reflectance: &[f32; 3], rng: &mut RNG) -> ([f32; 3], [f3
 where
     RNG: rand::Rng,
 {
-    let wo =
-        crate::sampling::hemisphere_zup_cos_weighted(&[rng.random::<f32>(), rng.random::<f32>()]);
+    let wo = del_geo_core::hemisphere::sample_zup_cos_weighted(&[
+        rng.random::<f32>(),
+        rng.random::<f32>(),
+    ]);
     use del_geo_core::vec3::Vec3;
     let brdf = reflectance.scale(std::f32::consts::FRAC_1_PI);
     let cos_hit = wo[2].clamp(f32::EPSILON, 1f32);
