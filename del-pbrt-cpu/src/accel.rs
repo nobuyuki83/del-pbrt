@@ -42,6 +42,68 @@ impl Bvh {
     fn is_leaf(&self, i_node: usize) -> bool {
         self.nodes[i_node][2] == usize::MAX
     }
+
+    /// the closest hit with `0 < t < t_max` for arbitrary elements
+    /// * `intersect` - intersection between the ray and an element.
+    ///   It takes the element index and the current upper limit of `t`, and returns
+    ///   the ray parameter `t` with additional data. Hits outside the range are ignored.
+    /// # Return
+    /// `Some((t, i_elem, data))`
+    pub fn first_hit<T, F>(
+        &self,
+        ray_org: &[f32; 3],
+        ray_dir: &[f32; 3],
+        t_max: f32,
+        intersect: F,
+    ) -> Option<(f32, usize, T)>
+    where
+        F: Fn(usize, f32) -> Option<(f32, T)>,
+    {
+        let mut hit = None;
+        if !self.nodes.is_empty() && range_ray_aabb(ray_org, ray_dir, &self.node2aabb[0]).is_some()
+        {
+            self.first_hit_node(ray_org, ray_dir, 0, t_max, &intersect, &mut hit);
+        }
+        hit
+    }
+
+    fn first_hit_node<T, F>(
+        &self,
+        ray_org: &[f32; 3],
+        ray_dir: &[f32; 3],
+        i_node: usize,
+        t_max: f32,
+        intersect: &F,
+        hit: &mut Option<(f32, usize, T)>,
+    ) where
+        F: Fn(usize, f32) -> Option<(f32, T)>,
+    {
+        if self.is_leaf(i_node) {
+            let i_elem = self.nodes[i_node][1];
+            let t_limit = hit.as_ref().map_or(t_max, |h| h.0);
+            if let Some((t, data)) = intersect(i_elem, t_limit) {
+                if t > 0. && t < t_limit {
+                    *hit = Some((t, i_elem, data));
+                }
+            }
+            return;
+        }
+        // visit the nearer child first, and skip a child farther than the current best hit
+        let children = [self.nodes[i_node][1], self.nodes[i_node][2]];
+        let ranges = children.map(|i| range_ray_aabb(ray_org, ray_dir, &self.node2aabb[i]));
+        let order = match (ranges[0], ranges[1]) {
+            (Some(r0), Some(r1)) if r1.0 < r0.0 => [1, 0],
+            _ => [0, 1],
+        };
+        for k in order {
+            let Some((t_enter, _t_exit)) = ranges[k] else {
+                continue;
+            };
+            if t_enter < hit.as_ref().map_or(t_max, |h| h.0) {
+                self.first_hit_node(ray_org, ray_dir, children[k], t_max, intersect, hit);
+            }
+        }
+    }
 }
 
 fn update_node2aabb(
@@ -151,10 +213,10 @@ impl Geometry {
                 blas,
                 ..
             } => {
-                let (t, i_tri, _bc) = del_msh_cpu::search_bvh3::first_intersection_ray(
+                let (t, point) = del_msh_cpu::trimesh3_intersection_ray::first_intersection_ray(
                     ray_org,
                     ray_dir,
-                    &del_msh_cpu::search_bvh3::TriMesh3WithBvhRef {
+                    &del_msh_cpu::trimesh3_intersection_ray::TriMesh3WithBvhRef {
                         tri2vtx,
                         vtx2xyz,
                         node2tri_btree: &blas.nodes,
@@ -163,7 +225,7 @@ impl Geometry {
                     0,
                     t_max,
                 )?;
-                (t > 0. && t < t_max).then_some((t, i_tri))
+                (t > 0. && t < t_max).then_some((t, point.i_tri))
             }
             Geometry::Sphere { radius } => {
                 let t =
@@ -197,10 +259,9 @@ impl Geometry {
                 let tri2cumsum = tri2cumsumarea
                     .as_ref()
                     .expect("the area is computed only for lights");
-                let (i_tri, r0, r1) =
-                    del_msh_cpu::trimesh::sample_uniformly(tri2cumsum, rnd[0], rnd[1]);
-                let tri = del_msh_cpu::trimesh3::to_tri3(tri2vtx, vtx2xyz, i_tri);
-                let pos = tri.position_from_barycentric_coordinates(r0, r1);
+                let point = del_msh_cpu::trimesh::sample_uniformly(tri2cumsum, rnd[0], rnd[1]);
+                let tri = del_msh_cpu::trimesh3::to_tri3(tri2vtx, vtx2xyz, point.i_tri);
+                let pos = point.position(tri2vtx, vtx2xyz);
                 (pos, tri.unit_normal(), 1.0 / tri2cumsum.last().unwrap())
             }
             Geometry::Sphere { radius } => {
@@ -511,6 +572,42 @@ mod tests {
                 }
             }
             assert!(num_hit > 0);
+        }
+    }
+
+    #[test]
+    fn test_bvh_first_hit_agrees_with_linear_search() {
+        let mut rng = rand_chacha::ChaChaRng::seed_from_u64(0);
+        for num_elem in [0, 1, 2, 3, 100] {
+            // spheres
+            let elems: Vec<([f32; 3], f32)> = (0..num_elem)
+                .map(|_| {
+                    let center = [0; 3].map(|_| rng.random::<f32>() * 10. - 5.);
+                    (center, 0.2 + rng.random::<f32>())
+                })
+                .collect();
+            let aabbs: Vec<[f32; 6]> = elems
+                .iter()
+                .map(|(c, r)| [c[0] - r, c[1] - r, c[2] - r, c[0] + r, c[1] + r, c[2] + r])
+                .collect();
+            let bvh = Bvh::from_aabbs(&aabbs);
+            let mut num_hit = 0;
+            for _ in 0..2000 {
+                let org = [0; 3].map(|_| rng.random::<f32>() * 16. - 8.);
+                let dir = [0; 3].map(|_| rng.random::<f32>() * 2. - 1.);
+                let t_max = rng.random::<f32>() * 20.;
+                let intersect = |i: usize| {
+                    del_geo_core::sphere::intersection_ray(elems[i].1, &elems[i].0, &org, &dir)
+                };
+                let h0 = bvh.first_hit(&org, &dir, t_max, |i, _| intersect(i).map(|t| (t, i)));
+                let h1 = (0..num_elem)
+                    .filter_map(|i| intersect(i).map(|t| (t, i, i)))
+                    .filter(|h| h.0 > 0. && h.0 < t_max)
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                assert_eq!(h0, h1);
+                num_hit += h0.is_some() as usize;
+            }
+            assert!(num_elem == 0 || num_hit > 0);
         }
     }
 

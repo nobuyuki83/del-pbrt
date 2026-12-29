@@ -1,6 +1,12 @@
 [workspace]
 members = [
     "del-pbrt-cpu",
+    "del-pbrt-cuda",
+    "del-pbrt-pbrt4-parser"
+]
+# "del-pbrt-cuda" is built only when it is specified by "-p", because it needs the CUDA Toolkit
+default-members = [
+    "del-pbrt-cpu",
     "del-pbrt-pbrt4-parser"
 ]
 resolver = "2"
@@ -37,11 +43,14 @@ del-pbrt-pbrt4-parser = {path="del-pbrt-pbrt4-parser"}
 # del-geo-core = { path = "../del-geo/del-geo-core" }
 # del-msh-cpu = { path = "../del-msh/del-msh-cpu" }
 # del-canvas = { path = "../del-canvas" }
+# del-geo-cpp-headers = { path = "../del-geo/del-geo-cpp-headers" }
 
 # for GitHub push
-del-geo-core = { git = "https://github.com/nobuyuki83/del-geo.git", version = "0.1.43" }
-del-msh-cpu = { git = "https://github.com/nobuyuki83/del-msh.git", version = "0.1.53" }
+del-geo-core = { git = "https://github.com/nobuyuki83/del-geo.git", version = "0.1.44" }
+del-msh-cpu = { git = "https://github.com/nobuyuki83/del-msh.git", version = "0.1.54" }
 del-canvas = { git = "https://github.com/nobuyuki83/del-canvas.git" }
+del-geo-cpp-headers = { git = "https://github.com/nobuyuki83/del-geo.git" }
+del-cudarc = { git = "https://github.com/nobuyuki83/del-cudarc.git" }
 
 # for deploy
 # del-geo-core = "=0.1.43"

@@ -3,8 +3,14 @@
 A Rust workspace for experimenting with rendering techniques.
 
 - `del-pbrt-cpu/`: the CPU path tracer (experiment scenes in `examples/`)
+- `del-pbrt-cuda/`: the CUDA path tracer (kernels in `cuda/`). It needs the CUDA Toolkit, so it is not in `default-members`;
+  specify `-p del-pbrt-cuda` to build, lint and test it (e.g., `cargo run --release -p del-pbrt-cuda --example 02_cornell_box`)
 - `del-pbrt-pbrt4-parser/`: the pbrt-v4 scene parser
 - `asset/`: test scenes and reference images
+
+## Code organization
+
+- Primitive-level geometry operations (e.g., ray-sphere intersection, evaluation of a Bezier curve, sampling of a hemisphere) are implemented in `del-geo` (at `../del-geo`), not in this repository.
 
 ## Before committing
 

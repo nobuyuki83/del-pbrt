@@ -55,7 +55,7 @@ pub fn material_sampling(
             use rand::SeedableRng;
             let mut rng = rand_chacha::ChaChaRng::seed_from_u64(i_pix as u64);
             for _isample in 0..samples {
-                let refl_dir: [f32; 3] = del_pbrt_cpu::sampling::hemisphere_cos_weighted(
+                let refl_dir: [f32; 3] = del_geo_core::hemisphere::sample_cos_weighted(
                     &[hit_nrm[0], hit_nrm[1], hit_nrm[2]],
                     &[rng.random::<f32>(), rng.random::<f32>()],
                 )

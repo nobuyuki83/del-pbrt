@@ -11,7 +11,7 @@
 //!
 //! usage: `cargo run --release --example 11_hair_tangent -- [path of .pbrt file]`
 
-use del_geo_core::{mat4_col_major, vec3};
+use del_geo_core::{bezier_cubic, mat4_col_major, vec3};
 use del_pbrt_cpu::camera::Camera;
 use del_pbrt_pbrt4_parser::types::Shape;
 
@@ -32,11 +32,10 @@ enum Surface {
     },
 }
 
-#[derive(Clone, Copy)]
-struct Pixel {
+struct Image {
     /// inverse of the depth, which is linear on the screen. zero at infinity
-    inv_z: f32,
-    surface: Surface,
+    pix2invz: Vec<f32>,
+    pix2surface: Vec<Surface>,
 }
 
 /// point on a curve
@@ -45,30 +44,6 @@ struct Vertex {
     pix: [f32; 2],
     inv_z: f32,
     tangent: [f32; 3],
-}
-
-/// visit the pixels on the line from `p0` to `p1` including both ends (Bresenham's algorithm).
-/// `visit` takes the pixel and the ratio of the position between `p0` and `p1`
-fn bresenham(p0: [i32; 2], p1: [i32; 2], mut visit: impl FnMut([i32; 2], f32)) {
-    let dx = (p1[0] - p0[0]).abs();
-    let dy = -(p1[1] - p0[1]).abs();
-    let step_x = (p1[0] - p0[0]).signum();
-    let step_y = (p1[1] - p0[1]).signum();
-    let num_step = dx.max(-dy);
-    let mut err = dx + dy;
-    let [mut x, mut y] = p0;
-    for i_step in 0..=num_step {
-        visit([x, y], i_step as f32 / num_step.max(1) as f32);
-        let err2 = 2 * err;
-        if err2 >= dy {
-            err += dy;
-            x += step_x;
-        }
-        if err2 <= dx {
-            err += dx;
-            y += step_y;
-        }
-    }
 }
 
 /// inverse of `Camera::ray`
@@ -85,22 +60,7 @@ fn project(camera: &Camera, pos_world: &[f32; 3]) -> Option<([f32; 2], f32)> {
     Some(([w * 0.5 + p[0] * scale, h * 0.5 - p[1] * scale], 1. / p[2]))
 }
 
-/// # Return
-/// position and derivative
-fn eval_cubic_bezier(cps: &[[f32; 3]; 4], t: f32) -> ([f32; 3], [f32; 3]) {
-    let s = 1. - t;
-    let b = [s * s * s, 3. * s * s * t, 3. * s * t * t, t * t * t];
-    let d = [
-        -3. * s * s,
-        3. * s * (s - 2. * t),
-        3. * t * (2. * s - t),
-        3. * t * t,
-    ];
-    let sum = |w: [f32; 4]| std::array::from_fn(|i| (0..4).map(|j| w[j] * cps[j][i]).sum());
-    (sum(b), sum(d))
-}
-
-fn draw_curve(img: &mut [Pixel], camera: &Camera, cps: &[[f32; 3]; 4]) {
+fn draw_curve(img: &mut Image, camera: &Camera, cps: &[[f32; 3]; 4]) {
     let (w, h) = (camera.img_shape.0 as i32, camera.img_shape.1 as i32);
     let mut cps_pix = [[0f32; 2]; 4];
     for (cp, pix) in cps.iter().zip(cps_pix.iter_mut()) {
@@ -123,7 +83,10 @@ fn draw_curve(img: &mut [Pixel], camera: &Camera, cps: &[[f32; 3]; 4]) {
         .sum();
     let num_segment = ((len / SEGMENT_LENGTH).ceil() as usize).clamp(1, MAX_SEGMENT);
     let vertex = |i: usize| -> Option<Vertex> {
-        let (pos, deriv) = eval_cubic_bezier(cps, i as f32 / num_segment as f32);
+        let t = i as f32 / num_segment as f32;
+        let [p0, p1, p2, p3] = cps;
+        let pos = bezier_cubic::eval(p0, p1, p2, p3, t);
+        let deriv = bezier_cubic::eval_derivative(p0, p1, p2, p3, t);
         let (pix, inv_z) = project(camera, &pos)?;
         let norm = vec3::norm(&deriv);
         // the derivative vanishes if control points coincide. use the chord instead
@@ -147,46 +110,37 @@ fn draw_curve(img: &mut [Pixel], camera: &Camera, cps: &[[f32; 3]; 4]) {
     for i_segment in 0..num_segment {
         let v1 = vertex(i_segment + 1);
         if let (Some(v0), Some(v1)) = (&v0, &v1) {
-            draw_segment(img, (w, h), v0, v1);
+            draw_segment(img, camera.img_shape.0, v0, v1);
         }
         v0 = v1;
     }
 }
 
-fn draw_segment(img: &mut [Pixel], (w, h): (i32, i32), v0: &Vertex, v1: &Vertex) {
+fn draw_segment(img: &mut Image, width: usize, v0: &Vertex, v1: &Vertex) {
     let tangent_screen = [v1.pix[0] - v0.pix[0], v0.pix[1] - v1.pix[1]];
-    let to_int = |p: [f32; 2]| p.map(|v| v.floor() as i32);
-    bresenham(to_int(v0.pix), to_int(v1.pix), |[x, y], ratio| {
-        if x < 0 || x >= w || y < 0 || y >= h {
-            return;
-        }
-        let inv_z = v0.inv_z + (v1.inv_z - v0.inv_z) * ratio;
-        let pixel = &mut img[(y * w + x) as usize];
-        if inv_z <= pixel.inv_z {
-            return;
-        }
-        let tangent = vec3::add(
-            &vec3::scale(&v0.tangent, 1. - ratio),
-            &vec3::scale(&v1.tangent, ratio),
-        );
-        *pixel = Pixel {
-            inv_z,
-            surface: Surface::Hair {
+    del_canvas::rasterize::line2::draw_bresenham_with_depth(
+        &mut img.pix2invz,
+        width,
+        &v0.pix,
+        v0.inv_z,
+        &v1.pix,
+        v1.inv_z,
+        |i_pix, ratio| {
+            let tangent = vec3::add(
+                &vec3::scale(&v0.tangent, 1. - ratio),
+                &vec3::scale(&v1.tangent, ratio),
+            );
+            img.pix2surface[i_pix] = Surface::Hair {
                 tangent: vec3::normalize(&tangent),
                 tangent_screen,
-            },
-        };
-    });
+            };
+        },
+    );
 }
 
-fn draw_sphere(
-    img: &mut [Pixel],
-    camera: &Camera,
-    radius: f32,
-    transform_objlcl2world: &[f32; 16],
-) {
+fn draw_sphere(img: &mut Image, camera: &Camera, radius: f32, transform_objlcl2world: &[f32; 16]) {
     let world2objlcl = mat4_col_major::try_inverse(transform_objlcl2world).unwrap();
-    for (i_pix, pixel) in img.iter_mut().enumerate() {
+    for i_pix in 0..img.pix2invz.len() {
         let (org, dir) = camera.ray(i_pix, [0., 0.]);
         let org_lcl = mat4_col_major::transform_homogeneous(&world2objlcl, &org)
             .unwrap()
@@ -200,11 +154,9 @@ fn draw_sphere(
         let Some((_, inv_z)) = project(camera, &pos) else {
             continue;
         };
-        if inv_z > pixel.inv_z {
-            *pixel = Pixel {
-                inv_z,
-                surface: Surface::Occluder,
-            };
+        if inv_z > img.pix2invz[i_pix] {
+            img.pix2invz[i_pix] = inv_z;
+            img.pix2surface[i_pix] = Surface::Occluder;
         }
     }
 }
@@ -216,13 +168,13 @@ fn hue_to_rgb(hue: f32) -> [f32; 3] {
 
 fn save(
     path: &str,
-    img: &[Pixel],
+    pix2surface: &[Surface],
     (w, h): (usize, usize),
     hair_to_rgb: impl Fn([f32; 3], [f32; 2]) -> [f32; 3],
 ) -> anyhow::Result<()> {
-    let data: Vec<u8> = img
+    let data: Vec<u8> = pix2surface
         .iter()
-        .flat_map(|pixel| match pixel.surface {
+        .flat_map(|surface| match *surface {
             Surface::Background => [0.; 3],
             Surface::Occluder => [0.2; 3],
             Surface::Hair {
@@ -247,11 +199,11 @@ fn main() -> anyhow::Result<()> {
     println!("load {} shapes: {:.2?}", scene.shapes.len(), time.elapsed());
 
     let time = std::time::Instant::now();
-    let background = Pixel {
-        inv_z: 0.,
-        surface: Surface::Background,
+    let num_pix = camera.img_shape.0 * camera.img_shape.1;
+    let mut img = Image {
+        pix2invz: vec![0.; num_pix],
+        pix2surface: vec![Surface::Background; num_pix],
     };
-    let mut img = vec![background; camera.img_shape.0 * camera.img_shape.1];
     let mut num_curve = 0;
     for shape in &scene.shapes {
         let transform = shape.transform.to_cols_array();
@@ -290,13 +242,13 @@ fn main() -> anyhow::Result<()> {
 
     save(
         "target/11_hair_tangent__world.png",
-        &img,
+        &img.pix2surface,
         camera.img_shape,
         |tangent, _| tangent.map(|v| v * 0.5 + 0.5),
     )?;
     save(
         "target/11_hair_tangent__screen.png",
-        &img,
+        &img.pix2surface,
         camera.img_shape,
         |_, [x, y]| hue_to_rgb((y.atan2(x) / std::f32::consts::PI).rem_euclid(1.)),
     )?;

@@ -117,7 +117,7 @@ where
             2. * wi_dot_m * m[2] - wi[2],
         ]
     } else {
-        crate::sampling::hemisphere_zup_cos_weighted(&u)
+        del_geo_core::hemisphere::sample_zup_cos_weighted(&u)
     };
     if wo[2] <= 0. {
         return None;

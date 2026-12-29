@@ -98,7 +98,7 @@ fn radiance(r: &Ray, depth: i64, spheres: &[Sphere], rng: &mut rand::rngs::Threa
     }
     let hit_pos_offset = hit_pos.add(&hit_nrm.scale(1.0e-3));
     let next_dir = match obj.refl {
-        ReflT::DIFF => del_pbrt_cpu::sampling::hemisphere_cos_weighted(
+        ReflT::DIFF => del_geo_core::hemisphere::sample_cos_weighted(
             &hit_nrm,
             &[rng.random::<Real>(), rng.random::<Real>()],
         ),

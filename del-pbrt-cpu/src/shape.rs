@@ -114,7 +114,7 @@ pub enum ShapeType {
         vtx2xyz: Vec<[f32; 3]>,
         vtx2nrm: Vec<[f32; 3]>,
         tri2cumsumarea: Option<Vec<f32>>,
-        /// BVH tree (`node2tri_btree` of `del_msh_cpu::search_bvh3`)
+        /// BVH tree (`node2tri_btree` of `del_msh_cpu::trimesh3_intersection_ray`)
         bvhnodes: Vec<[usize; 3]>,
         /// AABB of each BVH node
         bvhnode2aabb: Vec<[f32; 6]>,
@@ -166,10 +166,9 @@ impl ShapeType {
                 ..
             } => {
                 let tri2cumsum = tri2cumsumarea.as_ref().unwrap();
-                let (i_tri, r0, r1) =
-                    del_msh_cpu::trimesh::sample_uniformly(tri2cumsum, rnd[0], rnd[1]);
-                let tri = del_msh_cpu::trimesh3::to_tri3(tri2vtx, vtx2xyz, i_tri);
-                let pos = tri.position_from_barycentric_coordinates(r0, r1);
+                let point = del_msh_cpu::trimesh::sample_uniformly(tri2cumsum, rnd[0], rnd[1]);
+                let tri = del_msh_cpu::trimesh3::to_tri3(tri2vtx, vtx2xyz, point.i_tri);
+                let pos = point.position(tri2vtx, vtx2xyz);
                 let unrm = tri.unit_normal();
                 let pdf = 1.0 / tri2cumsum.last().unwrap();
                 (pos, unrm, pdf)
@@ -220,22 +219,24 @@ pub fn intersection_ray_against_shape_entities(
                 bvhnode2aabb,
                 ..
             } => {
-                if let Some((t, i_tri, _bc)) = del_msh_cpu::search_bvh3::first_intersection_ray(
-                    &ray_org_objlcl,
-                    &ray_dir_objlcl,
-                    &del_msh_cpu::search_bvh3::TriMesh3WithBvhRef {
-                        tri2vtx,
-                        vtx2xyz,
-                        node2tri_btree: bvhnodes,
-                        node2aabb: bvhnode2aabb,
-                    },
-                    0,
-                    f32::INFINITY,
-                ) {
+                if let Some((t, point)) =
+                    del_msh_cpu::trimesh3_intersection_ray::first_intersection_ray(
+                        &ray_org_objlcl,
+                        &ray_dir_objlcl,
+                        &del_msh_cpu::trimesh3_intersection_ray::TriMesh3WithBvhRef {
+                            tri2vtx,
+                            vtx2xyz,
+                            node2tri_btree: bvhnodes,
+                            node2aabb: bvhnode2aabb,
+                        },
+                        0,
+                        f32::INFINITY,
+                    )
+                {
                     if t < t_min && t > 0f32 {
                         t_min = t;
                         i_shape_entity_min = i_shape_entity;
-                        i_elem_min = i_tri;
+                        i_elem_min = point.i_tri;
                     }
                 }
             }
