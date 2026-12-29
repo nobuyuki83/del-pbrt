@@ -230,7 +230,7 @@ fn parse_pbrt_file(file_path: &str) -> anyhow::Result<(MyScene, del_pbrt_cpu::ca
     let path_env = {
         use std::path::Path;
         let lcl_path_env = match &scene.lights[0].params {
-            del_pbrt_pbrt4_parser::types::Light::Infinite { filename, spectrum } => {
+            del_pbrt_pbrt4_parser::types::Light::Infinite { filename, .. } => {
                 let filename = filename.clone().unwrap();
                 let filename = filename
                     .strip_prefix('"')

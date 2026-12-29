@@ -94,6 +94,13 @@ pub struct LightEntity {
     pub medium_index: Option<usize>,
 }
 
+#[derive(Debug)]
+pub struct MediumEntity {
+    pub params: Medium,
+    /// Transformation from the medium space to the world space.
+    pub transform: Mat4,
+}
+
 #[derive(Debug, Clone)]
 pub struct Object {
     pub name: String,
@@ -125,7 +132,7 @@ pub struct Scene {
     pub materials: Vec<Material>,
     pub lights: Vec<LightEntity>,
     pub area_lights: Vec<AreaLight>,
-    pub mediums: Vec<Medium>,
+    pub mediums: Vec<MediumEntity>,
     pub shapes: Vec<ShapeEntity>,
     pub objects: Vec<Object>,
     pub instances: Vec<Instance>,
@@ -545,7 +552,10 @@ impl Scene {
                     // The parameters given directly take precedence over the ones of `Attribute`.
                     let mut medium_params = current_state.medium_params.clone();
                     medium_params.extend(&params);
-                    let medium = Medium::new(medium_params)?;
+                    let medium = MediumEntity {
+                        params: Medium::new(medium_params)?,
+                        transform: current_state.transform_matrix,
+                    };
 
                     let index = scene.mediums.len();
                     scene.mediums.push(medium);
@@ -688,7 +698,7 @@ Shape "sphere"
             g,
             le,
             ..
-        } = &scene.mediums[0]
+        } = &scene.mediums[0].params
         else {
             panic!("not a homogeneous medium");
         };
@@ -703,7 +713,7 @@ Shape "sphere"
             g,
             le,
             le_scale,
-        } = &scene.mediums[1]
+        } = &scene.mediums[1].params
         else {
             panic!("not a homogeneous medium");
         };
@@ -731,6 +741,41 @@ Shape "sphere"
     }
 
     #[test]
+    fn test_cloud_medium() -> Result<()> {
+        let data = r#"
+WorldBegin
+LightSource "infinite" "string filename" "sky.exr" "float scale" 8
+Translate 1 2 3
+MakeNamedMedium "c" "string type" "cloud"
+    "spectrum sigma_s" [200 10 900 10] "spectrum sigma_a" [200 .01 900 .01]
+    "float density" 2 "point3 p1" [ 1 2 1 ]
+        "#;
+        let scene = Scene::load(data, None)?;
+        assert!(matches!(&scene.lights[0].params, Light::Infinite { scale, .. } if *scale == 8.0));
+        assert_eq!(
+            scene.mediums[0].transform,
+            Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0))
+        );
+        let Medium::Cloud {
+            sigma_a,
+            sigma_s,
+            g,
+            density,
+            wispiness,
+            frequency,
+            p0,
+            p1,
+        } = &scene.mediums[0].params
+        else {
+            panic!("not a cloud");
+        };
+        assert_eq!((*sigma_a, *sigma_s), ([0.01; 3], [10.0; 3]));
+        assert_eq!((*g, *density, *wispiness, *frequency), (0.0, 2.0, 1.0, 5.0));
+        assert_eq!((*p0, *p1), ([0.0; 3], [1.0, 2.0, 1.0]));
+        Ok(())
+    }
+
+    #[test]
     fn test_medium_errors() {
         let load = |data: &str| Scene::load(&format!("WorldBegin\n{data}"), None);
         // not defined
@@ -741,11 +786,11 @@ Shape "sphere"
             load(r#"MakeNamedMedium "a" "string type" "homogeneous" "string preset" "Ketchup""#);
         assert!(matches!(res, Err(Error::UnsupportedMediumPreset)));
         let res = load(
-            r#"MakeNamedMedium "a" "string type" "homogeneous" "spectrum sigma_a" [ 200 1 900 1 ]"#,
+            r#"MakeNamedMedium "a" "string type" "homogeneous" "spectrum sigma_a" [ 200 1 900 2 ]"#,
         );
         assert!(matches!(res, Err(Error::InvalidParamType)));
-        let scene = load(r#"MakeNamedMedium "a" "string type" "cloud""#).unwrap();
-        assert!(matches!(&scene.mediums[0], Medium::Unsupported { ty } if ty == "cloud"));
+        let scene = load(r#"MakeNamedMedium "a" "string type" "nanovdb""#).unwrap();
+        assert!(matches!(&scene.mediums[0].params, Medium::Unsupported { ty } if ty == "nanovdb"));
     }
 
     #[test]
@@ -757,7 +802,7 @@ Shape "sphere"
         let scene = Scene::from_file(path)?;
         let Medium::Homogeneous {
             sigma_a, sigma_s, ..
-        } = &scene.mediums[0]
+        } = &scene.mediums[0].params
         else {
             panic!("not a homogeneous medium");
         };
