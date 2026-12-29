@@ -444,6 +444,8 @@ pub enum Light {
         filename: Option<String>,
         /// The spectral distribution of emission from the light.
         spectrum: Option<Spectrum>,
+        /// Scale factor that modulates the amount of light.
+        scale: f32,
     },
     Point,
     Projection,
@@ -458,6 +460,7 @@ impl Light {
             "infinite" => Light::Infinite {
                 filename: params.string("filename").map(|f| f.to_owned()),
                 spectrum: params.get("L").map(|s| s.spectrum()).transpose()?,
+                scale: params.float("scale", 1.0)?,
             },
             "point" => Light::Point,
             "projection" => Light::Projection,
@@ -848,8 +851,26 @@ pub enum Medium {
         /// Scale factor applied to `le`.
         le_scale: f32,
     },
-    /// Medium of a type that is not supported yet (e.g., "cloud", "uniformgrid" and "nanovdb").
-    /// TODO: Support heterogeneous media.
+    /// Procedural cloud. The density depends on the position in the medium space.
+    Cloud {
+        /// Absorption cross section for the density of one.
+        sigma_a: [f32; 3],
+        /// Scattering cross section for the density of one.
+        sigma_s: [f32; 3],
+        /// Asymmetry parameter of the Henyey-Greenstein phase function.
+        g: f32,
+        /// Scale of the density.
+        density: f32,
+        /// Amount of the perturbation of the cloud shape by the noise.
+        wispiness: f32,
+        /// Frequency of the noise.
+        frequency: f32,
+        /// Corner of the bounding box in the medium space.
+        p0: [f32; 3],
+        /// The opposite corner of the bounding box in the medium space.
+        p1: [f32; 3],
+    },
+    /// Medium of a type that is not supported yet (e.g., "uniformgrid" and "nanovdb").
     Unsupported { ty: String },
 }
 
@@ -860,8 +881,30 @@ impl Medium {
             .ok_or(Error::MissingRequiredParameter)?
             .trim_matches('"');
 
-        if ty != "homogeneous" {
-            return Ok(Medium::Unsupported { ty: ty.to_string() });
+        let sigma = |name: &str| match params.get(name) {
+            Some(param) => param.rgb_or_constant_spectrum(),
+            None => Ok([1.0; 3]),
+        };
+
+        match ty {
+            "homogeneous" => {}
+            "cloud" => {
+                let point = |name: &str, default: [f32; 3]| match params.floats(name)? {
+                    Some(v) => v.try_into().map_err(|_| Error::ParseSlice),
+                    None => Ok(default),
+                };
+                return Ok(Medium::Cloud {
+                    sigma_a: sigma("sigma_a")?,
+                    sigma_s: sigma("sigma_s")?,
+                    g: params.float("g", 0.0)?,
+                    density: params.float("density", 1.0)?,
+                    wispiness: params.float("wispiness", 1.0)?,
+                    frequency: params.float("frequency", 5.0)?,
+                    p0: point("p0", [0.0; 3])?,
+                    p1: point("p1", [1.0; 3])?,
+                });
+            }
+            _ => return Ok(Medium::Unsupported { ty: ty.to_string() }),
         }
 
         // TODO: Support the named scattering properties (e.g., "Skimmilk").
@@ -872,13 +915,6 @@ impl Medium {
         {
             return Err(Error::UnsupportedMediumPreset);
         }
-
-        // TODO: Support the "spectrum" type
-        let sigma = |name: &str| match params.get(name) {
-            Some(param) if param.ty == ParamType::Rgb => param.rgb(),
-            Some(_) => Err(Error::InvalidParamType),
-            None => Ok([1.0; 3]),
-        };
 
         Ok(Medium::Homogeneous {
             sigma_a: sigma("sigma_a")?,

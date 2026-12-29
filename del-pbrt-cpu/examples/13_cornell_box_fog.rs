@@ -199,23 +199,6 @@ fn render(
     img
 }
 
-/// save as an 8-bit sRGB image for a quick look
-fn save_png(path: &str, img_shape: (usize, usize), img: &[f32]) -> anyhow::Result<()> {
-    let to_srgb = |c: f32| {
-        let c = c.clamp(0., 1.);
-        let c = if c <= 0.0031308 {
-            12.92 * c
-        } else {
-            1.055 * c.powf(1. / 2.4) - 0.055
-        };
-        (c * 255. + 0.5) as u8
-    };
-    let buf: Vec<u8> = img.iter().map(|&c| to_srgb(c)).collect();
-    let (width, height) = (img_shape.0 as u32, img_shape.1 as u32);
-    image::save_buffer(path, &buf, width, height, image::ColorType::Rgb8)?;
-    Ok(())
-}
-
 fn mean_rgb(img: &[f32]) -> [f64; 3] {
     let num_pix = (img.len() / 3) as f64;
     std::array::from_fn(|i| {
@@ -262,7 +245,7 @@ fn main() -> anyhow::Result<()> {
         );
         let stem = format!("target/13_cornell_box_fog__{name}_{num_sample}");
         del_canvas::write_hdr_file(format!("{stem}.hdr"), camera.img_shape, &img)?;
-        save_png(&format!("{stem}.png"), camera.img_shape, &img)?;
+        del_pbrt_cpu::image_io::save_png(&format!("{stem}.png"), camera.img_shape, &img)?;
         anyhow::Ok((img, camera.img_shape))
     };
     // without fog

@@ -510,8 +510,19 @@ pub fn load_global_medium(
     let Some(medium_index) = medium_index else {
         return Ok(None);
     };
-    match &scene.mediums[medium_index] {
-        del_pbrt_pbrt4_parser::types::Medium::Homogeneous {
+    match load_medium(&scene.mediums[medium_index])? {
+        crate::medium::Medium::Homogeneous(medium) => Ok(Some(medium)),
+        _ => anyhow::bail!("the medium is not homogeneous"),
+    }
+}
+
+fn load_medium(
+    medium: &del_pbrt_pbrt4_parser::MediumEntity,
+) -> anyhow::Result<crate::medium::Medium> {
+    use crate::medium::Medium;
+    use del_pbrt_pbrt4_parser::types::Medium as MediumParams;
+    match &medium.params {
+        MediumParams::Homogeneous {
             sigma_a,
             sigma_s,
             scale,
@@ -520,14 +531,106 @@ pub fn load_global_medium(
             ..
         } => {
             anyhow::ensure!(le.is_none(), "emissive medium is not supported");
-            Ok(Some(crate::medium::HomogeneousMedium {
+            Ok(Medium::Homogeneous(crate::medium::HomogeneousMedium {
                 sigma_a: sigma_a.map(|v| v * scale),
                 sigma_s: sigma_s.map(|v| v * scale),
                 g: *g,
             }))
         }
-        medium => anyhow::bail!("unsupported medium: {medium:?}"),
+        MediumParams::Cloud {
+            sigma_a,
+            sigma_s,
+            g,
+            density,
+            wispiness,
+            frequency,
+            p0,
+            p1,
+        } => {
+            let transform = medium.transform.to_cols_array();
+            Ok(Medium::Cloud(crate::medium::CloudMedium {
+                sigma_a: *sigma_a,
+                sigma_s: *sigma_s,
+                g: *g,
+                density: *density,
+                wispiness: *wispiness,
+                frequency: *frequency,
+                aabb: std::array::from_fn(|i| match i {
+                    0..3 => p0[i].min(p1[i]),
+                    _ => p0[i - 3].max(p1[i - 3]),
+                }),
+                transform_world2medium: del_geo_core::mat4_col_major::try_inverse(&transform)
+                    .ok_or_else(|| anyhow::anyhow!("the medium transformation is singular"))?,
+            }))
+        }
+        MediumParams::Unsupported { ty } => anyhow::bail!("unsupported medium: {ty}"),
     }
+}
+
+/// Load a scene that has only media, their boundaries and a single infinite light
+pub fn load_volume_scene(
+    scene: &del_pbrt_pbrt4_parser::Scene,
+    path_file: &str,
+) -> anyhow::Result<crate::volume::VolumeScene> {
+    let mut interfaces = vec![];
+    for shape in &scene.shapes {
+        // a material without the type is the same as "interface"
+        let is_interface = shape
+            .material_index
+            .is_some_and(|i| matches!(scene.materials[i].attributes.as_str(), "" | "interface"));
+        anyhow::ensure!(
+            is_interface && shape.area_light_index.is_none(),
+            "only the boundaries of media are supported"
+        );
+        let mut interface = crate::volume::MediumInterface {
+            inside: shape.inside_medium_index,
+            outside: shape.outside_medium_index,
+        };
+        if shape.reverse_orientation {
+            std::mem::swap(&mut interface.inside, &mut interface.outside);
+        }
+        interfaces.push(interface);
+    }
+    let [light] = scene.lights.as_slice() else {
+        anyhow::bail!("only a single light is supported");
+    };
+    Ok(crate::volume::VolumeScene {
+        accel: load_accel(scene, path_file),
+        interfaces,
+        mediums: scene
+            .mediums
+            .iter()
+            .map(load_medium)
+            .collect::<anyhow::Result<_>>()?,
+        camera_medium: scene.camera.as_ref().and_then(|c| c.medium_index),
+        light: load_environment_light(light, path_file)?,
+    })
+}
+
+fn load_environment_light(
+    light: &del_pbrt_pbrt4_parser::LightEntity,
+    path_file: &str,
+) -> anyhow::Result<crate::light::EnvironmentLight> {
+    use del_pbrt_pbrt4_parser::types::Light;
+    let Light::Infinite {
+        filename: Some(filename),
+        scale,
+        ..
+    } = &light.params
+    else {
+        anyhow::bail!("only the infinite light with an image is supported");
+    };
+    let path = std::path::Path::new(path_file).with_file_name(filename.trim_matches('"'));
+    let (img_shape, pix2rgb) = crate::image_io::read_exr_as_srgb(&path)?;
+    let pix2rgb = pix2rgb
+        .into_iter()
+        .map(|rgb| rgb.map(|v| v.max(0.) * scale))
+        .collect();
+    Ok(crate::light::EnvironmentLight::new(
+        img_shape,
+        pix2rgb,
+        light.transform.to_cols_array(),
+    ))
 }
 
 pub fn load_shapes(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<ShapeEntity> {

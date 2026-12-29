@@ -102,6 +102,23 @@ impl<'a> Param<'a> {
         Ok([r, g, b])
     }
 
+    /// RGB value given by the "rgb" type, or by the "spectrum" type as pairs of the wavelength
+    /// and the value (e.g., `[200 10 900 10]`) if the value is constant over the wavelengths.
+    /// TODO: Support the spectrum that is not constant
+    pub fn rgb_or_constant_spectrum(&self) -> Result<[f32; 3]> {
+        match self.ty {
+            ParamType::Rgb => self.rgb(),
+            ParamType::Spectrum => {
+                let wavelength2value = self.vec::<f32>().map_err(|_| Error::InvalidParamType)?;
+                match wavelength2value.as_chunks::<2>() {
+                    ([[_, v0], rest @ ..], []) if rest.iter().all(|[_, v]| v == v0) => Ok([*v0; 3]),
+                    _ => Err(Error::InvalidParamType),
+                }
+            }
+            _ => Err(Error::InvalidParamType),
+        }
+    }
+
     pub fn single<T: FromStr>(&self) -> result::Result<T, <T as FromStr>::Err> {
         T::from_str(self.value)
     }
