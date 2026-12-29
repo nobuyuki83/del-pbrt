@@ -492,6 +492,44 @@ pub fn load_area_lights(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<AreaLight> 
     area_lights
 }
 
+/// Load the medium that fills the entire scene.
+///
+/// The camera and both sides of all the shapes need to be in the same medium
+/// (i.e., `MediumInterface "fog" "fog"` before `Camera`), otherwise an error is returned.
+/// # Return
+/// `None` if there is no medium in the scene
+pub fn load_global_medium(
+    scene: &del_pbrt_pbrt4_parser::Scene,
+) -> anyhow::Result<Option<crate::medium::HomogeneousMedium>> {
+    let medium_index = scene.camera.as_ref().and_then(|c| c.medium_index);
+    let is_global = scene
+        .shapes
+        .iter()
+        .all(|s| s.inside_medium_index == medium_index && s.outside_medium_index == medium_index);
+    anyhow::ensure!(is_global, "the scene is not filled with a single medium");
+    let Some(medium_index) = medium_index else {
+        return Ok(None);
+    };
+    match &scene.mediums[medium_index] {
+        del_pbrt_pbrt4_parser::types::Medium::Homogeneous {
+            sigma_a,
+            sigma_s,
+            scale,
+            g,
+            le,
+            ..
+        } => {
+            anyhow::ensure!(le.is_none(), "emissive medium is not supported");
+            Ok(Some(crate::medium::HomogeneousMedium {
+                sigma_a: sigma_a.map(|v| v * scale),
+                sigma_s: sigma_s.map(|v| v * scale),
+                g: *g,
+            }))
+        }
+        medium => anyhow::bail!("unsupported medium: {medium:?}"),
+    }
+}
+
 pub fn load_shapes(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<ShapeEntity> {
     let mut shape_entities = Vec::<ShapeEntity>::new();
     for shape_entity in scene.shapes.iter() {
