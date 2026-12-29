@@ -830,13 +830,64 @@ impl Shape {
     }
 }
 
-#[derive(Debug, Default)]
-pub struct Medium {}
+/// Participating media.
+#[derive(Debug)]
+pub enum Medium {
+    /// Medium whose scattering properties are constant over its extent.
+    Homogeneous {
+        /// Absorption cross section, *not* multiplied by `scale`.
+        sigma_a: [f32; 3],
+        /// Scattering cross section, *not* multiplied by `scale`.
+        sigma_s: [f32; 3],
+        /// Scale factor applied to both `sigma_a` and `sigma_s`.
+        scale: f32,
+        /// Asymmetry parameter of the Henyey-Greenstein phase function.
+        g: f32,
+        /// Emission, `None` if the medium is not emissive.
+        le: Option<Spectrum>,
+        /// Scale factor applied to `le`.
+        le_scale: f32,
+    },
+    /// Medium of a type that is not supported yet (e.g., "cloud", "uniformgrid" and "nanovdb").
+    /// TODO: Support heterogeneous media.
+    Unsupported { ty: String },
+}
 
 impl Medium {
-    pub fn new(_params: ParamList) -> Result<Self> {
-        // TODO: Handle medium object initialization.
-        Ok(Medium {})
+    pub fn new(params: ParamList) -> Result<Self> {
+        let ty = params
+            .string("type")
+            .ok_or(Error::MissingRequiredParameter)?
+            .trim_matches('"');
+
+        if ty != "homogeneous" {
+            return Ok(Medium::Unsupported { ty: ty.to_string() });
+        }
+
+        // TODO: Support the named scattering properties (e.g., "Skimmilk").
+        // They take precedence over "sigma_a" and "sigma_s", so they cannot be just ignored.
+        if params
+            .string("preset")
+            .is_some_and(|preset| !preset.trim_matches('"').is_empty())
+        {
+            return Err(Error::UnsupportedMediumPreset);
+        }
+
+        // TODO: Support the "spectrum" type
+        let sigma = |name: &str| match params.get(name) {
+            Some(param) if param.ty == ParamType::Rgb => param.rgb(),
+            Some(_) => Err(Error::InvalidParamType),
+            None => Ok([1.0; 3]),
+        };
+
+        Ok(Medium::Homogeneous {
+            sigma_a: sigma("sigma_a")?,
+            sigma_s: sigma("sigma_s")?,
+            scale: params.float("scale", 1.0)?,
+            g: params.float("g", 0.0)?,
+            le: params.get("Le").map(|param| param.spectrum()).transpose()?,
+            le_scale: params.float("Lescale", 1.0)?,
+        })
     }
 }
 

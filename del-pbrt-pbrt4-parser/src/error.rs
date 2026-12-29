@@ -87,6 +87,9 @@ pub enum Error {
     #[error("Required param is missing")]
     MissingRequiredParameter,
 
+    #[error("Medium preset is not supported")]
+    UnsupportedMediumPreset,
+
     #[error("Nested object attributes are not allowed")]
     NestedObjects,
 

@@ -298,10 +298,15 @@ impl<'a> Parser<'a> {
                 name: self.read_str()?,
                 params: self.read_param_list()?,
             },
-            Directive::MediumInterface => Element::MediumInterface {
-                interior: self.read_str()?,
-                exterior: self.read_str()?,
-            },
+            Directive::MediumInterface => {
+                let interior = self.read_str()?;
+                // The exterior medium is the same as the interior one if omitted.
+                let exterior = match self.tokenizer.peek_token() {
+                    Some(token) if token.is_quote() => self.read_str()?,
+                    _ => interior,
+                };
+                Element::MediumInterface { interior, exterior }
+            }
         };
 
         Ok(element)
