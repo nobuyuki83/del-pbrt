@@ -19,6 +19,17 @@ pub enum Integrator {
     Mis = 2,
 }
 
+/// The way to generate the numbers for the sampling. The same values as `Sampler` in "path_tracer.cu"
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Sampler {
+    /// independent random numbers
+    Independent = 0,
+    /// quasi-Monte Carlo, the same numbers as `del_pbrt_cpu::sobol::SobolRng`.
+    /// The number of samples had better be a power of two
+    Sobol = 1,
+}
+
 /// add an argument passed by value. `val` must outlive the launch
 fn arg_struct<T>(builder: &mut Builder, val: &T) {
     builder.arg_data(val as *const T as *const *mut std::ffi::c_void);
@@ -44,6 +55,7 @@ pub fn render(
     scene: &Scene,
     camera: &Camera,
     integrator: Integrator,
+    sampler: Sampler,
     num_sample: usize,
     max_depth: usize,
 ) -> Result<Vec<f32>, String> {
@@ -58,6 +70,7 @@ pub fn render(
             builder.arg_u32(i_sample_end as u32);
             builder.arg_u32(max_depth as u32);
             builder.arg_u32(integrator as u32);
+            builder.arg_u32(sampler as u32);
             arg_struct(builder, &camera);
             arg_struct(builder, &scene);
         })?;
@@ -66,6 +79,28 @@ pub fn render(
     let scale = 1. / num_sample as f32;
     pix2rgb.iter_mut().for_each(|v| *v *= scale);
     Ok(pix2rgb)
+}
+
+/// The numbers that `Sampler::Sobol` generates, to compare them with the CPU version
+/// # Return
+/// array of `[num_sample][1 + num_vertex][num_dim]`, where the first of the second axis is
+/// the numbers for the camera, before the first vertex
+pub fn sobol_numbers(
+    stream: cu::CUstream,
+    seed: u32,
+    num_sample: usize,
+    num_vertex: usize,
+    num_dim: usize,
+) -> Result<Vec<f32>, String> {
+    let out = CuVecMut::<f32>::with_capacity(num_sample * (1 + num_vertex) * num_dim)?;
+    launch(stream, "sobol_numbers", num_sample, |builder| {
+        builder.arg_dptr(out.dptr);
+        builder.arg_u32(num_sample as u32);
+        builder.arg_u32(seed);
+        builder.arg_u32(num_vertex as u32);
+        builder.arg_u32(num_dim as u32);
+    })?;
+    out.copy_to_host()
 }
 
 /// Cast rays through the pixel centers

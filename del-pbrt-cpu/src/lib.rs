@@ -10,5 +10,6 @@ pub mod pbrt4_parser;
 pub mod pbrt_loader;
 pub mod sampling;
 pub mod shape;
+pub mod sobol;
 pub mod texture;
 pub mod volume;

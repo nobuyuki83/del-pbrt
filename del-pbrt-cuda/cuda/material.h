@@ -1,6 +1,5 @@
 #pragma once
 #include "del_geo/hemisphere.h"
-#include "rng.h"
 #include "scene.h"
 
 /// Lambertian diffuse. See `del_pbrt_cpu::material::diffuse`
@@ -17,7 +16,8 @@ __device__ auto eval_brdf(const float *reflectance) -> V3f {
   return vec3::scale(reflectance, 0.318309886183791f);
 }
 
-__device__ auto sample_brdf(const float *reflectance, const V3f &nrm, Rng &rng)
+template <typename RNG>
+__device__ auto sample_brdf(const float *reflectance, const V3f &nrm, RNG &rng)
     -> Sample {
   const float r0 = rng.uniform();
   const float r1 = rng.uniform();

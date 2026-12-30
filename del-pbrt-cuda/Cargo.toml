@@ -16,3 +16,4 @@ del-geo-cpp-headers.workspace = true
 del-canvas.workspace = true
 anyhow.workspace = true
 image.workspace = true
+rand.workspace = true

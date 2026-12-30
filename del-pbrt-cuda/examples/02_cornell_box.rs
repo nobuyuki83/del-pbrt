@@ -2,7 +2,7 @@
 
 use del_cudarc::cu;
 use del_pbrt_cuda::del_cudarc;
-use del_pbrt_cuda::path_tracer::{first_hit, render, Integrator};
+use del_pbrt_cuda::path_tracer::{first_hit, render, Integrator, Sampler};
 use del_pbrt_cuda::scene::Scene;
 
 const PATH_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
@@ -57,18 +57,22 @@ fn main() -> anyhow::Result<()> {
         ("material sampling", "ms", PathTracing, 2),
     ] {
         println!("---------------------{title}---------------------");
-        // the first three are the same as the CPU version
-        for num_sample in [8, 16, 24, 256] {
-            let time_start = std::time::Instant::now();
-            let img_out = render(stream, &scene, &camera, integrator, num_sample, max_depth)
+        for (sampler, suffix) in [(Sampler::Independent, ""), (Sampler::Sobol, "_sobol")] {
+            // the first three are the same as the CPU version
+            for num_sample in [8, 16, 24, 256] {
+                let time_start = std::time::Instant::now();
+                let img_out = render(
+                    stream, &scene, &camera, integrator, sampler, num_sample, max_depth,
+                )
                 .map_err(anyhow::Error::msg)?;
-            let elapsed = time_start.elapsed();
-            let path = path_out(&format!("{name}_{num_sample}"));
-            del_canvas::write_hdr_file(path, img_shape, &img_out)?;
-            let path = path_out(&format!("{name}_{num_sample}_error_map"));
-            del_canvas::write_hdr_file_mse_rgb_error_map(path, img_shape, &img_gt, &img_out)?;
-            let err = del_canvas::rmse_error(&img_gt, &img_out);
-            println!("num_sample: {num_sample}, mse: {err}, time: {elapsed:.2?}");
+                let elapsed = time_start.elapsed();
+                let path = path_out(&format!("{name}{suffix}_{num_sample}"));
+                del_canvas::write_hdr_file(path, img_shape, &img_out)?;
+                let path = path_out(&format!("{name}{suffix}_{num_sample}_error_map"));
+                del_canvas::write_hdr_file_mse_rgb_error_map(path, img_shape, &img_gt, &img_out)?;
+                let err = del_canvas::rmse_error(&img_gt, &img_out);
+                println!("{sampler:?} num_sample: {num_sample}, mse: {err}, time: {elapsed:.2?}");
+            }
         }
     }
     del_cudarc::cuda_check!(cu::cuStreamDestroy_v2(stream)).map_err(anyhow::Error::msg)?;
