@@ -6,6 +6,7 @@ pub mod light;
 pub mod material;
 pub mod medium;
 pub mod noise;
+pub mod pbrt4_parser;
 pub mod pbrt_loader;
 pub mod sampling;
 pub mod shape;

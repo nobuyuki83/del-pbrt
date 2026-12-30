@@ -1,16 +1,16 @@
-//! Convert a scene parsed by `del_pbrt_pbrt4_parser` into the data structures of this renderer.
+//! Convert a scene parsed by `crate::pbrt4_parser` into the data structures of this renderer.
 
 use crate::camera::Camera;
 use crate::light::AreaLight;
 use crate::shape::ShapeEntity;
 use ply_rs::ply::PropertyAccess;
 
-pub fn load_camera(scene: &del_pbrt_pbrt4_parser::Scene) -> Camera {
+pub fn load_camera(scene: &crate::pbrt4_parser::Scene) -> Camera {
     let camera = scene.camera.as_ref().unwrap();
     let transform = camera.transform.to_cols_array();
     // dbg!(&camera.params);
     let fov = match camera.params {
-        del_pbrt_pbrt4_parser::types::Camera::Perspective { fov, .. } => fov,
+        crate::pbrt4_parser::types::Camera::Perspective { fov, .. } => fov,
         _ => {
             todo!()
         }
@@ -37,11 +37,11 @@ type Trimesh3Data = (
 
 #[allow(clippy::type_complexity)]
 pub fn load_trimesh3(
-    shape_entity: &del_pbrt_pbrt4_parser::ShapeEntity,
+    shape_entity: &crate::pbrt4_parser::ShapeEntity,
     path_file: &str,
 ) -> Option<Trimesh3Data> {
     match &shape_entity.params {
-        del_pbrt_pbrt4_parser::types::Shape::TriangleMesh {
+        crate::pbrt4_parser::types::Shape::TriangleMesh {
             positions,
             indices,
             normals,
@@ -58,7 +58,7 @@ pub fn load_trimesh3(
                 uvs.to_vec(),
             ))
         }
-        del_pbrt_pbrt4_parser::types::Shape::PlyMesh { filename } => {
+        crate::pbrt4_parser::types::Shape::PlyMesh { filename } => {
             let (tri2vtx, vtx2xyz, _vtx2nrm) = read_ply(&resolve_path(path_file, filename));
             //  TODO: parse normals and uvs for .ply
             Some((
@@ -152,11 +152,11 @@ fn disk_to_trimesh(
 /// convert a shape of the pbrt scene into a geometry in its object coordinates
 /// * `path_file` - the path of the scene file (used to find .ply files)
 pub fn load_geometry(
-    shape_entity: &del_pbrt_pbrt4_parser::ShapeEntity,
+    shape_entity: &crate::pbrt4_parser::ShapeEntity,
     path_file: &str,
 ) -> crate::accel::Geometry {
     use crate::accel::Geometry;
-    use del_pbrt_pbrt4_parser::types::Shape;
+    use crate::pbrt4_parser::types::Shape;
     use slice_of_array::SliceNestExt;
     let is_light = shape_entity.area_light_index.is_some();
     let indices_to_tri2vtx = |indices: &[i32]| -> Vec<[usize; 3]> {
@@ -216,7 +216,7 @@ pub fn load_geometry(
 
 /// load the shapes of the scene as a two-level BVH.
 /// Each pbrt shape becomes one geometry and one instance of it (object instancing is not supported yet).
-pub fn load_accel(scene: &del_pbrt_pbrt4_parser::Scene, path_file: &str) -> crate::accel::Accel {
+pub fn load_accel(scene: &crate::pbrt4_parser::Scene, path_file: &str) -> crate::accel::Accel {
     let mut geometries = vec![];
     let mut instances = vec![];
     for shape_entity in scene.shapes.iter() {
@@ -234,16 +234,16 @@ pub fn load_accel(scene: &del_pbrt_pbrt4_parser::Scene, path_file: &str) -> crat
 }
 
 pub fn load_area_light_spectrum(
-    area_light_entity: &del_pbrt_pbrt4_parser::types::AreaLight,
+    area_light_entity: &crate::pbrt4_parser::types::AreaLight,
 ) -> Option<[f32; 3]> {
     match area_light_entity {
-        del_pbrt_pbrt4_parser::types::AreaLight::Diffuse {
+        crate::pbrt4_parser::types::AreaLight::Diffuse {
             filename: _filename,
             two_sided: _two_sided,
             spectrum,
             scale: _scale,
         } => match spectrum.unwrap().to_owned() {
-            del_pbrt_pbrt4_parser::param::Spectrum::Rgb(rgb) => Some(rgb),
+            crate::pbrt4_parser::param::Spectrum::Rgb(rgb) => Some(rgb),
             _ => {
                 panic!();
             }
@@ -255,7 +255,7 @@ pub fn get_f32_array3_from_params(
     key: &str,
     dict_mp: &std::collections::HashMap<
         String,
-        (del_pbrt_pbrt4_parser::param::ParamType, String, String),
+        (crate::pbrt4_parser::param::ParamType, String, String),
     >,
 ) -> Option<[f32; 3]> {
     let mp = dict_mp.get(key)?;
@@ -273,7 +273,7 @@ fn get_bool_from_params(
     key: &str,
     dict_mp: &std::collections::HashMap<
         String,
-        (del_pbrt_pbrt4_parser::param::ParamType, String, String),
+        (crate::pbrt4_parser::param::ParamType, String, String),
     >,
 ) -> Option<bool> {
     let mp = dict_mp.get(key)?;
@@ -286,7 +286,7 @@ pub fn get_f32_from_params(
     key: &str,
     dict_mp: &std::collections::HashMap<
         String,
-        (del_pbrt_pbrt4_parser::param::ParamType, String, String),
+        (crate::pbrt4_parser::param::ParamType, String, String),
     >,
 ) -> anyhow::Result<f32> {
     let mp = match dict_mp.get(key) {
@@ -302,12 +302,12 @@ fn get_texture_index_from_material_param(
     key: &str,
     dict_mp: &std::collections::HashMap<
         String,
-        (del_pbrt_pbrt4_parser::param::ParamType, String, String),
+        (crate::pbrt4_parser::param::ParamType, String, String),
     >,
-    textures: &[del_pbrt_pbrt4_parser::types::Texture],
+    textures: &[crate::pbrt4_parser::types::Texture],
 ) -> Option<usize> {
     let mp = dict_mp.get(key)?;
-    if mp.0 != del_pbrt_pbrt4_parser::param::ParamType::Texture {
+    if mp.0 != crate::pbrt4_parser::param::ParamType::Texture {
         return None;
     }
 
@@ -325,7 +325,7 @@ fn get_texture_index_from_material_param(
 /// average color (linear RGB) of an "imagemap" texture, used in place of the texture
 /// until the texture mapping is implemented. `None` if the texture is not an "imagemap".
 fn imagemap_average_rgb(
-    tex: &del_pbrt_pbrt4_parser::types::Texture,
+    tex: &crate::pbrt4_parser::types::Texture,
     path_file: &str,
 ) -> Option<[f32; 3]> {
     if tex.class != "imagemap" {
@@ -360,9 +360,9 @@ fn get_rgb_or_imagemap_average(
     key: &str,
     params: &std::collections::HashMap<
         String,
-        (del_pbrt_pbrt4_parser::param::ParamType, String, String),
+        (crate::pbrt4_parser::param::ParamType, String, String),
     >,
-    scene: &del_pbrt_pbrt4_parser::Scene,
+    scene: &crate::pbrt4_parser::Scene,
     path_file: &str,
 ) -> Option<[f32; 3]> {
     let i_tex = get_texture_index_from_material_param(key, params, &scene.textures);
@@ -377,7 +377,7 @@ fn get_rgb_or_imagemap_average(
 /// "imagemap" textures are replaced by their average colors.
 /// Unsupported materials are replaced by a gray diffuse material with a warning.
 pub fn load_materials(
-    scene: &del_pbrt_pbrt4_parser::Scene,
+    scene: &crate::pbrt4_parser::Scene,
     path_file: &str,
 ) -> Vec<crate::material::Material> {
     let mut materials = Vec::<crate::material::Material>::with_capacity(scene.materials.len());
@@ -461,11 +461,11 @@ pub fn load_materials(
     materials
 }
 
-pub fn load_area_lights(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<AreaLight> {
+pub fn load_area_lights(scene: &crate::pbrt4_parser::Scene) -> Vec<AreaLight> {
     let mut area_lights = Vec::<AreaLight>::new();
     for area_light in &scene.area_lights {
         match area_light {
-            del_pbrt_pbrt4_parser::types::AreaLight::Diffuse {
+            crate::pbrt4_parser::types::AreaLight::Diffuse {
                 filename: _filename,
                 two_sided,
                 spectrum,
@@ -473,8 +473,8 @@ pub fn load_area_lights(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<AreaLight> 
             } => {
                 let spectrum_rgb = if let Some(spectrum) = spectrum {
                     match spectrum {
-                        del_pbrt_pbrt4_parser::param::Spectrum::Rgb(rgb) => Some(rgb),
-                        del_pbrt_pbrt4_parser::param::Spectrum::Blackbody(_i) => {
+                        crate::pbrt4_parser::param::Spectrum::Rgb(rgb) => Some(rgb),
+                        crate::pbrt4_parser::param::Spectrum::Blackbody(_i) => {
                             todo!()
                         }
                     }
@@ -499,7 +499,7 @@ pub fn load_area_lights(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<AreaLight> 
 /// # Return
 /// `None` if there is no medium in the scene
 pub fn load_global_medium(
-    scene: &del_pbrt_pbrt4_parser::Scene,
+    scene: &crate::pbrt4_parser::Scene,
 ) -> anyhow::Result<Option<crate::medium::HomogeneousMedium>> {
     let medium_index = scene.camera.as_ref().and_then(|c| c.medium_index);
     let is_global = scene
@@ -517,10 +517,10 @@ pub fn load_global_medium(
 }
 
 fn load_medium(
-    medium: &del_pbrt_pbrt4_parser::MediumEntity,
+    medium: &crate::pbrt4_parser::MediumEntity,
 ) -> anyhow::Result<crate::medium::Medium> {
     use crate::medium::Medium;
-    use del_pbrt_pbrt4_parser::types::Medium as MediumParams;
+    use crate::pbrt4_parser::types::Medium as MediumParams;
     match &medium.params {
         MediumParams::Homogeneous {
             sigma_a,
@@ -569,7 +569,7 @@ fn load_medium(
 
 /// Load a scene that has only media, their boundaries and a single infinite light
 pub fn load_volume_scene(
-    scene: &del_pbrt_pbrt4_parser::Scene,
+    scene: &crate::pbrt4_parser::Scene,
     path_file: &str,
 ) -> anyhow::Result<crate::volume::VolumeScene> {
     let mut interfaces = vec![];
@@ -608,10 +608,10 @@ pub fn load_volume_scene(
 }
 
 fn load_environment_light(
-    light: &del_pbrt_pbrt4_parser::LightEntity,
+    light: &crate::pbrt4_parser::LightEntity,
     path_file: &str,
 ) -> anyhow::Result<crate::light::EnvironmentLight> {
-    use del_pbrt_pbrt4_parser::types::Light;
+    use crate::pbrt4_parser::types::Light;
     let Light::Infinite {
         filename: Some(filename),
         scale,
@@ -633,11 +633,11 @@ fn load_environment_light(
     ))
 }
 
-pub fn load_shapes(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<ShapeEntity> {
+pub fn load_shapes(scene: &crate::pbrt4_parser::Scene) -> Vec<ShapeEntity> {
     let mut shape_entities = Vec::<ShapeEntity>::new();
     for shape_entity in scene.shapes.iter() {
         let shape = match &shape_entity.params {
-            del_pbrt_pbrt4_parser::types::Shape::TriangleMesh {
+            crate::pbrt4_parser::types::Shape::TriangleMesh {
                 indices,
                 positions,
                 normals,
@@ -658,7 +658,7 @@ pub fn load_shapes(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<ShapeEntity> {
                     shape_entity.area_light_index.is_some(),
                 )
             }
-            del_pbrt_pbrt4_parser::types::Shape::LoopSubdiv {
+            crate::pbrt4_parser::types::Shape::LoopSubdiv {
                 levels,
                 indices,
                 positions,
@@ -683,7 +683,7 @@ pub fn load_shapes(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<ShapeEntity> {
                     shape_entity.area_light_index.is_some(),
                 )
             }
-            del_pbrt_pbrt4_parser::types::Shape::Sphere { radius, .. } => {
+            crate::pbrt4_parser::types::Shape::Sphere { radius, .. } => {
                 crate::shape::ShapeType::Sphere { radius: *radius }
             }
             _ => {
@@ -706,7 +706,7 @@ pub fn load_shapes(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<ShapeEntity> {
     shape_entities
 }
 
-pub fn load_textures(scene: &del_pbrt_pbrt4_parser::Scene) -> Vec<crate::texture::Texture> {
+pub fn load_textures(scene: &crate::pbrt4_parser::Scene) -> Vec<crate::texture::Texture> {
     let mut textures = Vec::<crate::texture::Texture>::with_capacity(scene.textures.len());
     for tex in scene.textures.iter() {
         match tex.class.as_str() {

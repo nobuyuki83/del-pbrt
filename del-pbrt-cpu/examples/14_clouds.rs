@@ -27,14 +27,15 @@ fn main() -> anyhow::Result<()> {
     anyhow::ensure!(name == "mis" || name == "pt", "unknown estimator: {name}");
 
     let file_path = "asset/clouds/clouds.pbrt";
-    let scene = del_pbrt_pbrt4_parser::Scene::from_file(file_path)?;
+    let scene = del_pbrt_cpu::pbrt4_parser::Scene::from_file(file_path)?;
     let mut camera = del_pbrt_cpu::pbrt_loader::load_camera(&scene);
     camera.img_shape = (
         camera.img_shape.0 / downscale,
         camera.img_shape.1 / downscale,
     );
     let white_balance = scene.film.as_ref().unwrap().white_balance;
-    let Some(del_pbrt_pbrt4_parser::types::Integrator::VolPath { max_depth }) = scene.integrator
+    let Some(del_pbrt_cpu::pbrt4_parser::types::Integrator::VolPath { max_depth }) =
+        scene.integrator
     else {
         anyhow::bail!("the integrator is not volpath");
     };

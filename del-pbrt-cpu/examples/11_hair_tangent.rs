@@ -13,7 +13,7 @@
 
 use del_geo_core::{bezier_cubic, mat4_col_major, vec3};
 use del_pbrt_cpu::camera::Camera;
-use del_pbrt_pbrt4_parser::types::Shape;
+use del_pbrt_cpu::pbrt4_parser::types::Shape;
 
 /// approximate length of the line segments in pixels
 const SEGMENT_LENGTH: f32 = 4.;
@@ -194,7 +194,7 @@ fn main() -> anyhow::Result<()> {
         .nth(1)
         .unwrap_or_else(|| "asset/hair/hair-eumel-0.3.pbrt".to_string());
     let time = std::time::Instant::now();
-    let scene = del_pbrt_pbrt4_parser::Scene::from_file(&path)?;
+    let scene = del_pbrt_cpu::pbrt4_parser::Scene::from_file(&path)?;
     let camera = del_pbrt_cpu::pbrt_loader::load_camera(&scene);
     println!("load {} shapes: {:.2?}", scene.shapes.len(), time.elapsed());
 

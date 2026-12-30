@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, str::FromStr};
 
-use crate::{
+use crate::pbrt4_parser::{
     param::{Param, ParamList, ParamType, Spectrum},
     Error, Result,
 };

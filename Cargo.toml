@@ -1,13 +1,11 @@
 [workspace]
 members = [
     "del-pbrt-cpu",
-    "del-pbrt-cuda",
-    "del-pbrt-pbrt4-parser"
+    "del-pbrt-cuda"
 ]
 # "del-pbrt-cuda" is built only when it is specified by "-p", because it needs the CUDA Toolkit
 default-members = [
-    "del-pbrt-cpu",
-    "del-pbrt-pbrt4-parser"
+    "del-pbrt-cpu"
 ]
 resolver = "2"
 
@@ -33,9 +31,6 @@ slice-of-array = "0.3.2"
 rayon = "1.10.0"
 flate2 = "1.1"
 
-
-# internal
-del-pbrt-pbrt4-parser = {path="del-pbrt-pbrt4-parser"}
 
 # Switch the dependencies below by commenting out lines.
 # Use only one of the three sections for each crate.

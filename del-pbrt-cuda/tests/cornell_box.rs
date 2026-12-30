@@ -13,7 +13,7 @@ fn load() -> (cu::CUstream, Scene, Camera, Vec<ShapeEntity>, Vec<Material>) {
         env!("CARGO_MANIFEST_DIR"),
         "/../asset/cornell-box/scene-v4.pbrt"
     );
-    let scene = del_pbrt_pbrt4_parser::Scene::from_file(path).unwrap();
+    let scene = del_pbrt_cpu::pbrt4_parser::Scene::from_file(path).unwrap();
     let camera = pbrt_loader::load_camera(&scene);
     let shapes = pbrt_loader::load_shapes(&scene);
     let materials = pbrt_loader::load_materials(&scene, path);

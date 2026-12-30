@@ -32,7 +32,7 @@ impl MyScene {
         file_path: &str,
         is_tlas: bool,
     ) -> anyhow::Result<(Self, del_pbrt_cpu::camera::Camera)> {
-        let scene = del_pbrt_pbrt4_parser::Scene::from_file(file_path)?;
+        let scene = del_pbrt_cpu::pbrt4_parser::Scene::from_file(file_path)?;
         let camera = del_pbrt_cpu::pbrt_loader::load_camera(&scene);
         let materials = del_pbrt_cpu::pbrt_loader::load_materials(&scene, file_path);
         let area_lights = del_pbrt_cpu::pbrt_loader::load_area_lights(&scene);

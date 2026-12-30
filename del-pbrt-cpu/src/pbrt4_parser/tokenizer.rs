@@ -1,4 +1,4 @@
-use crate::token::Token;
+use crate::pbrt4_parser::token::Token;
 
 /// Tokenizer splits a string into an iterator of tokens.
 pub(crate) struct Tokenizer<'a> {

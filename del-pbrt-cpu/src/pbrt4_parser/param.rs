@@ -7,7 +7,7 @@ use std::{
     str::{FromStr, ParseBoolError},
 };
 
-use crate::{Error, Result};
+use crate::pbrt4_parser::{Error, Result};
 
 /// Parameter type.
 #[derive(Debug, PartialEq, Clone, Copy)]

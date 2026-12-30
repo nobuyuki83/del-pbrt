@@ -16,7 +16,7 @@
 use del_geo_core::{bezier_cubic, bezier_cubic_with_radius, mat4_col_major, vec3};
 use del_pbrt_cpu::accel::Bvh;
 use del_pbrt_cpu::camera::Camera;
-use del_pbrt_pbrt4_parser::types::Shape;
+use del_pbrt_cpu::pbrt4_parser::types::Shape;
 use rayon::prelude::*;
 
 /// Each curve is split into `2^SPLIT_DEPTH` pieces before making the BVH,
@@ -69,7 +69,7 @@ enum Surface {
 }
 
 impl HairScene {
-    fn new(scene: &del_pbrt_pbrt4_parser::Scene) -> anyhow::Result<Self> {
+    fn new(scene: &del_pbrt_cpu::pbrt4_parser::Scene) -> anyhow::Result<Self> {
         let mut curves = vec![];
         let mut spheres = vec![];
         for shape in &scene.shapes {
@@ -207,7 +207,7 @@ fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|| "asset/hair/hair-eumel-0.3.pbrt".to_string());
 
     let time = std::time::Instant::now();
-    let scene = del_pbrt_pbrt4_parser::Scene::from_file(&path)?;
+    let scene = del_pbrt_cpu::pbrt4_parser::Scene::from_file(&path)?;
     let camera = del_pbrt_cpu::pbrt_loader::load_camera(&scene);
     println!("load {} shapes: {:.2?}", scene.shapes.len(), time.elapsed());
 
