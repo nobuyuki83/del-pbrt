@@ -26,7 +26,7 @@ struct MyScene {
 impl MyScene {
     fn new(file_path: &str) -> anyhow::Result<(Self, Camera, Option<HomogeneousMedium>)> {
         use del_pbrt_cpu::pbrt_loader;
-        let scene = del_pbrt_pbrt4_parser::Scene::from_file(file_path)?;
+        let scene = del_pbrt_cpu::pbrt4_parser::Scene::from_file(file_path)?;
         let camera = pbrt_loader::load_camera(&scene);
         let medium = pbrt_loader::load_global_medium(&scene)?;
         let accel = pbrt_loader::load_accel(&scene, file_path);

@@ -14,7 +14,7 @@ fn main() -> anyhow::Result<()> {
     let path_scene = format!("{PATH_ROOT}/asset/cornell-box/scene-v4.pbrt");
     let (scene, camera) = {
         use del_pbrt_cpu::pbrt_loader;
-        let scene = del_pbrt_pbrt4_parser::Scene::from_file(&path_scene)?;
+        let scene = del_pbrt_cpu::pbrt4_parser::Scene::from_file(&path_scene)?;
         let camera = pbrt_loader::load_camera(&scene);
         let scene = Scene::new(
             &pbrt_loader::load_shapes(&scene),

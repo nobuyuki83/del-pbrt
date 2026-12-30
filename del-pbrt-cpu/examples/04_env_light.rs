@@ -218,7 +218,7 @@ pub fn light_sampling(
 }
 
 fn parse_pbrt_file(file_path: &str) -> anyhow::Result<(MyScene, del_pbrt_cpu::camera::Camera)> {
-    let scene = del_pbrt_pbrt4_parser::Scene::from_file(file_path)?;
+    let scene = del_pbrt_cpu::pbrt4_parser::Scene::from_file(file_path)?;
     /*
     {
         let film = scene.film.as_ref().unwrap();
@@ -230,7 +230,7 @@ fn parse_pbrt_file(file_path: &str) -> anyhow::Result<(MyScene, del_pbrt_cpu::ca
     let path_env = {
         use std::path::Path;
         let lcl_path_env = match &scene.lights[0].params {
-            del_pbrt_pbrt4_parser::types::Light::Infinite { filename, .. } => {
+            del_pbrt_cpu::pbrt4_parser::types::Light::Infinite { filename, .. } => {
                 let filename = filename.clone().unwrap();
                 let filename = filename
                     .strip_prefix('"')

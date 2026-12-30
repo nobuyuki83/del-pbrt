@@ -85,10 +85,10 @@ fn get_tri_uv(tri_i: usize, pos: &[f32; 3], shape: &Shape) -> [f32; 2] {
 fn parse() -> anyhow::Result<(
     Vec<Shape>,
     del_pbrt_cpu::camera::Camera,
-    del_pbrt_pbrt4_parser::Scene,
+    del_pbrt_cpu::pbrt4_parser::Scene,
 )> {
     let path_file = "asset/material-testball/scene-v4.pbrt";
-    let scene = del_pbrt_pbrt4_parser::Scene::from_file(path_file)?;
+    let scene = del_pbrt_cpu::pbrt4_parser::Scene::from_file(path_file)?;
     let mut shapes: Vec<Shape> = vec![];
     let camera = del_pbrt_cpu::pbrt_loader::load_camera(&scene);
     for shape_entity in scene.shapes.iter() {

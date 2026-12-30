@@ -10,7 +10,7 @@ use std::{
 
 use glam::{Mat4, Vec3};
 
-use crate::{
+use crate::pbrt4_parser::{
     param::ParamList,
     types::{
         Accelerator, AreaLight, Camera, Film, Integrator, Light, Material, Medium, Options,

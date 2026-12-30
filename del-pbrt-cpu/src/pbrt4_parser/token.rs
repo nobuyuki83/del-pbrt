@@ -1,7 +1,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use crate::Error;
+use crate::pbrt4_parser::Error;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Token<'a> {
@@ -203,7 +203,7 @@ impl FromStr for Directive {
 mod tests {
     use std::str::FromStr;
 
-    use crate::token::Directive;
+    use crate::pbrt4_parser::token::Directive;
 
     use super::Token;
 

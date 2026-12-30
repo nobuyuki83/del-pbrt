@@ -1,6 +1,6 @@
 //! Directives parser.
 
-use crate::{
+use crate::pbrt4_parser::{
     param::{Param, ParamList},
     token::{Directive, Token},
     tokenizer::Tokenizer,
@@ -441,7 +441,7 @@ impl<'a> Parser<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::param::ParamType;
+    use crate::pbrt4_parser::param::ParamType;
 
     use super::*;
 

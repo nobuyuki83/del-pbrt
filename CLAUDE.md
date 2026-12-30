@@ -2,10 +2,9 @@
 
 A Rust workspace for experimenting with rendering techniques.
 
-- `del-pbrt-cpu/`: the CPU path tracer (experiment scenes in `examples/`)
+- `del-pbrt-cpu/`: the CPU path tracer (experiment scenes in `examples/`). The pbrt-v4 scene parser is its module `pbrt4_parser`
 - `del-pbrt-cuda/`: the CUDA path tracer (kernels in `cuda/`). It needs the CUDA Toolkit, so it is not in `default-members`;
   specify `-p del-pbrt-cuda` to build, lint and test it (e.g., `cargo run --release -p del-pbrt-cuda --example 02_cornell_box`)
-- `del-pbrt-pbrt4-parser/`: the pbrt-v4 scene parser
 - `asset/`: test scenes and reference images
 
 ## Code organization
@@ -16,7 +15,7 @@ A Rust workspace for experimenting with rendering techniques.
 
 1. Check if there is no local external dependency specified by path outside this workspace.
    - Look at the `Cargo.toml` files of the workspace and its crates.
-     A path dependency inside this workspace (e.g., `del-pbrt-pbrt4-parser = {path="del-pbrt-pbrt4-parser"}`) is fine,
+     A path dependency inside this workspace (e.g., `del-pbrt-cpu = { path = "../del-pbrt-cpu" }` in `del-pbrt-cuda`) is fine,
      and so is a commented-out line.
    - If there is any path dependency outside this workspace (e.g., `del-msh-cpu = { path = "../del-msh/del-msh-cpu" }`),
      abort the commit and tell the user which dependencies they are.

@@ -1,6 +1,6 @@
 use std::env;
 
-use del_pbrt_pbrt4_parser::{Result, Scene};
+use del_pbrt_cpu::pbrt4_parser::{Result, Scene};
 
 /// Dump reads a pbrt file and dumps everything to stdout.
 /// Usage:
