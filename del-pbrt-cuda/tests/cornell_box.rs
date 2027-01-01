@@ -3,7 +3,7 @@
 use del_cudarc::cu;
 use del_pbrt_cpu::{camera::Camera, material::Material, pbrt_loader, shape::ShapeEntity};
 use del_pbrt_cuda::del_cudarc;
-use del_pbrt_cuda::path_tracer::{first_hit, render, Integrator};
+use del_pbrt_cuda::path_tracer::{first_hit, render, sobol_numbers, Integrator, Sampler};
 use del_pbrt_cuda::scene::Scene;
 
 fn load() -> (cu::CUstream, Scene, Camera, Vec<ShapeEntity>, Vec<Material>) {
@@ -66,7 +66,30 @@ fn test_first_hit_agrees_with_cpu() {
     assert!(num_edge * 1000 < num_hit, "{num_edge} {num_hit}");
 }
 
-/// The three integrators converge to the same image, which is the one of another renderer
+#[test]
+fn test_sobol_numbers_agree_with_cpu() {
+    use del_pbrt_cpu::sobol::{PathRng, SobolRng};
+    use rand::RngExt;
+    del_cudarc::init_cuda_and_make_context(0).unwrap();
+    let stream = del_cudarc::create_stream_in_current_context().unwrap();
+    let (num_sample, num_vertex, num_dim) = (300, 5, 7);
+    for seed in [0, 1, 1_000_000] {
+        let numbers = sobol_numbers(stream, seed, num_sample, num_vertex, num_dim).unwrap();
+        let mut rng = SobolRng::new(seed as u64);
+        let mut expected = vec![];
+        for i_sample in 0..num_sample {
+            rng.start_sample(i_sample as u32);
+            expected.extend((0..num_dim).map(|_| rng.random::<f32>()));
+            for i_vertex in 0..num_vertex {
+                rng.start_vertex(i_vertex);
+                expected.extend((0..num_dim).map(|_| rng.random::<f32>()));
+            }
+        }
+        assert_eq!(numbers, expected);
+    }
+}
+
+/// The three integrators converge to the same image with both of the samplers, which is the one of another renderer
 #[test]
 fn test_integrators_converge_to_reference() {
     let (stream, scene, camera, _, _) = load();
@@ -82,12 +105,19 @@ fn test_integrators_converge_to_reference() {
         (Integrator::NextEventEstimation, 5.0e-4),
         (Integrator::Mis, 5.0e-4),
     ] {
-        let img = render(stream, &scene, &camera, integrator, 256, 65).unwrap();
-        assert!(img.iter().all(|v| v.is_finite() && *v >= 0.));
-        let mse = del_canvas::rmse_error(&img_gt, &img);
-        let ratio = mean(&img) / mean(&img_gt);
-        println!("{integrator:?} mse: {mse}, ratio of the mean: {ratio}");
-        assert!(mse < max_mse, "{integrator:?} {mse}");
-        assert!((ratio - 1.).abs() < 5.0e-3, "{integrator:?} {ratio}");
+        let mses = [Sampler::Independent, Sampler::Sobol].map(|sampler| {
+            let img = render(stream, &scene, &camera, integrator, sampler, 256, 65).unwrap();
+            assert!(img.iter().all(|v| v.is_finite() && *v >= 0.));
+            let mse = del_canvas::rmse_error(&img_gt, &img);
+            let ratio = mean(&img) / mean(&img_gt);
+            println!("{integrator:?} {sampler:?} mse: {mse}, ratio of the mean: {ratio}");
+            assert!(mse < max_mse, "{integrator:?} {sampler:?} {mse}");
+            assert!(
+                (ratio - 1.).abs() < 5.0e-3,
+                "{integrator:?} {sampler:?} {ratio}"
+            );
+            mse
+        });
+        assert!(mses[1] < mses[0], "{integrator:?} {mses:?}");
     }
 }

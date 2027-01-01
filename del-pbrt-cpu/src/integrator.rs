@@ -1,4 +1,5 @@
 use crate::medium::{self, HomogeneousMedium, MediumEvent};
+use crate::sobol::PathRng;
 use rand::RngExt;
 
 pub trait Scene {
@@ -68,7 +69,7 @@ pub fn radiance_pt<RNG, SCENE>(
     rng: &mut RNG,
 ) -> [f32; 3]
 where
-    RNG: rand::Rng,
+    RNG: PathRng,
     SCENE: Scene,
 {
     use del_geo_core::vec3::Vec3;
@@ -76,7 +77,8 @@ where
     let mut throughput = [1f32; 3];
     let mut ray_org: [f32; 3] = ray_org_ini.to_owned();
     let mut ray_dir: [f32; 3] = ray_dir_ini.to_owned();
-    for _i_depth in 0..max_depth {
+    for i_depth in 0..max_depth {
+        rng.start_vertex(i_depth);
         let Some((hit_pos, hit_nrm, hit_emission, _hit_roughness, hit_i_shape_entity)) =
             scene.hit_position_normal_emission_roughness_at_ray_intersection(&ray_org, &ray_dir)
         else {
@@ -119,7 +121,7 @@ pub fn radiance_nee<RNG, SCENE>(
     is_increasing_roughness: bool,
 ) -> [f32; 3]
 where
-    RNG: rand::Rng,
+    RNG: PathRng,
     SCENE: Scene,
 {
     use del_geo_core::vec3::Vec3;
@@ -130,6 +132,7 @@ where
     let mut max_roughness = 0f32;
     for i_depth in 0..max_depth {
         use del_geo_core::vec3;
+        rng.start_vertex(i_depth);
         let Some((hit_pos, hit_nrm, hit_emission, hit_roughness, hit_i_shape_entity)) =
             scene.hit_position_normal_emission_roughness_at_ray_intersection(&ray_org, &ray_dir)
         else {
@@ -206,7 +209,7 @@ pub fn radiance_mis<RNG, SCENE>(
     is_increasing_roughness: bool,
 ) -> [f32; 3]
 where
-    RNG: rand::Rng,
+    RNG: PathRng,
     SCENE: Scene,
 {
     use del_geo_core::vec3::Vec3;
@@ -217,6 +220,7 @@ where
     let mut max_roughness = 0f32;
     for i_depth in 0..max_depth {
         use del_geo_core::vec3;
+        rng.start_vertex(i_depth);
         let Some((hit_pos, hit_nrm, hit_emission, hit_roughness, hit_i_shape_entity)) =
             scene.hit_position_normal_emission_roughness_at_ray_intersection(&ray_org, &ray_dir)
         else {

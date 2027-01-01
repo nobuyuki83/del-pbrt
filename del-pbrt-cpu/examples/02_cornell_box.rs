@@ -241,14 +241,51 @@ impl del_pbrt_cpu::integrator::Scene for MyScene {
     }
 }
 
+#[derive(Clone, Copy)]
 enum IntegrationType {
     PathTracing,
     NextEventEstimation,
     Mis,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum SamplerType {
+    /// independent random numbers
+    Independent,
+    /// quasi-Monte Carlo (Owen-scrambled Sobol sequence)
+    Sobol,
+}
+
+/// radiance of one sample of a pixel
+fn sample_pixel<Rng: del_pbrt_cpu::sobol::PathRng>(
+    i_pix: usize,
+    integration_type: IntegrationType,
+    max_depth: usize,
+    scene: &MyScene,
+    camera: &del_pbrt_cpu::camera::Camera,
+    rng: &mut Rng,
+) -> [f32; 3] {
+    use del_pbrt_cpu::integrator::{radiance_mis, radiance_nee, radiance_pt};
+    let (ray0_org, ray0_dir) = camera.ray(
+        i_pix,
+        [
+            del_pbrt_cpu::sampling::tent(rng.random::<f32>()),
+            del_pbrt_cpu::sampling::tent(rng.random::<f32>()),
+        ],
+    );
+    match integration_type {
+        IntegrationType::PathTracing => radiance_pt(&ray0_org, &ray0_dir, scene, max_depth, rng),
+        IntegrationType::Mis => radiance_mis(&ray0_org, &ray0_dir, scene, max_depth, rng, false),
+        IntegrationType::NextEventEstimation => {
+            radiance_nee(&ray0_org, &ray0_dir, scene, max_depth, rng, false)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn render_and_save_image_and_compute_error(
     integration_type: IntegrationType,
+    sampler_type: SamplerType,
     num_sample: usize,
     max_depth: usize,
     str_type: &str,
@@ -260,25 +297,18 @@ fn render_and_save_image_and_compute_error(
         let pix = arrayref::array_mut_ref![pix, 0, 3];
         use rand::SeedableRng;
         let mut rng = rand_chacha::ChaChaRng::seed_from_u64(i_pix as u64);
+        let mut rng_sobol = del_pbrt_cpu::sobol::SobolRng::new(i_pix as u64);
         let mut l_o = [0., 0., 0.];
-        for _i_sample in 0..num_sample {
-            let (ray0_org, ray0_dir) = camera.ray(
-                i_pix,
-                [
-                    del_pbrt_cpu::sampling::tent(rng.random::<f32>()),
-                    del_pbrt_cpu::sampling::tent(rng.random::<f32>()),
-                ],
-            );
-            let rad = match integration_type {
-                IntegrationType::PathTracing => del_pbrt_cpu::integrator::radiance_pt(
-                    &ray0_org, &ray0_dir, scene, max_depth, &mut rng,
-                ),
-                IntegrationType::Mis => del_pbrt_cpu::integrator::radiance_mis(
-                    &ray0_org, &ray0_dir, scene, max_depth, &mut rng, false,
-                ),
-                IntegrationType::NextEventEstimation => del_pbrt_cpu::integrator::radiance_nee(
-                    &ray0_org, &ray0_dir, scene, max_depth, &mut rng, false,
-                ),
+        for i_sample in 0..num_sample {
+            let rad = match sampler_type {
+                SamplerType::Independent => {
+                    sample_pixel(i_pix, integration_type, max_depth, scene, camera, &mut rng)
+                }
+                SamplerType::Sobol => {
+                    rng_sobol.start_sample(i_sample as u32);
+                    let rng = &mut rng_sobol;
+                    sample_pixel(i_pix, integration_type, max_depth, scene, camera, rng)
+                }
             };
             l_o = del_geo_core::vec3::add(&l_o, &rad);
         }
@@ -397,6 +427,7 @@ fn main() -> anyhow::Result<()> {
         let num_sample = 8 * i;
         render_and_save_image_and_compute_error(
             IntegrationType::PathTracing,
+            SamplerType::Independent,
             num_sample,
             65,
             "pt",
@@ -410,6 +441,7 @@ fn main() -> anyhow::Result<()> {
         let num_sample = 8 * i;
         render_and_save_image_and_compute_error(
             IntegrationType::Mis,
+            SamplerType::Independent,
             num_sample,
             65,
             "mis",
@@ -423,6 +455,7 @@ fn main() -> anyhow::Result<()> {
         let num_sample = 8 * i;
         render_and_save_image_and_compute_error(
             IntegrationType::NextEventEstimation,
+            SamplerType::Independent,
             num_sample,
             65,
             "nee",
@@ -436,6 +469,7 @@ fn main() -> anyhow::Result<()> {
         let num_sample = 8 * i;
         render_and_save_image_and_compute_error(
             IntegrationType::NextEventEstimation,
+            SamplerType::Independent,
             num_sample,
             1,
             "ls",
@@ -449,6 +483,7 @@ fn main() -> anyhow::Result<()> {
         let num_sample = 8 * i;
         render_and_save_image_and_compute_error(
             IntegrationType::PathTracing,
+            SamplerType::Independent,
             num_sample,
             2,
             "ms",
@@ -456,6 +491,35 @@ fn main() -> anyhow::Result<()> {
             &camera,
             &img_gt,
         )?;
+    }
+    println!("---------------------independent vs. Sobol---------------------");
+    // the Sobol sequence is the best when the number of the samples is a power of two
+    for (integration_type, max_depth, name) in [
+        (IntegrationType::PathTracing, 65, "pt"),
+        (IntegrationType::Mis, 65, "mis"),
+        (IntegrationType::NextEventEstimation, 65, "nee"),
+        (IntegrationType::NextEventEstimation, 1, "ls"),
+        (IntegrationType::PathTracing, 2, "ms"),
+    ] {
+        for num_sample in [4, 16] {
+            for (sampler_type, suffix) in [
+                (SamplerType::Independent, ""),
+                (SamplerType::Sobol, "_sobol"),
+            ] {
+                let str_type = format!("{name}{suffix}");
+                print!("{str_type:<10} ");
+                render_and_save_image_and_compute_error(
+                    integration_type,
+                    sampler_type,
+                    num_sample,
+                    max_depth,
+                    &str_type,
+                    &scene,
+                    &camera,
+                    &img_gt,
+                )?;
+            }
+        }
     }
     Ok(())
 }
